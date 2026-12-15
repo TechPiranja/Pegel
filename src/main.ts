@@ -1,0 +1,440 @@
+// Pegel – MVP als Web-App. Ablauf und Gestaltung nach Prototyp v0.5.
+import './style.css';
+import * as DB from './db';
+import type { CheckIn, DayEntry, Focus, HelpKey, Helped, Settings, WeekEntry } from './db';
+import { CATS, SENS, PLAN, WHY, HELP, HELP_LABEL, IDEAS, DIS_WHAT, DIS_FEEL, MOODL, HELPED_LABEL } from './content';
+import * as St from './stats';
+import { esc, svg, face, steps, top, act, info, rad, scale, moodPick, reflBox, sw, nav, spacer } from './ui';
+import { downloadJSON, downloadCSV, readBackupFile } from './export';
+
+/* ---------------- Zustand ---------------- */
+const S = {
+  v: 'home',
+  set: DB.DEFAULT_SETTINGS as Settings,
+  energy: 0, energyDirty: false,
+  sel: new Set<string>(), why: '', when: 'later' as 'today' | 'later',
+  help: 'gen' as HelpKey, i: 0, helped: null as Helped | null, before: 0, after: 0,
+  from: 'flow' as 'flow' | 'energy' | 'home', refl: '', reflOpen: false, idea: 0,
+  per: 'Woche' as St.Period,
+  dis: new Set<string>(), fl: '2', frating: '',
+  dayHard: 0, dayMood: 0, dayRefl: '',
+  wi: 0, weekMood: 0, weekRefl: '',
+  toast: '', pendingImport: null as DB.Backup | null, importErr: ''
+};
+// Daten-Zwischenspeicher, wird bei jedem Seitenwechsel frisch aus der Datenbank geladen
+const D = { all: [] as CheckIn[], days: [] as DayEntry[], weeks: [] as WeekEntry[], focus: null as Focus | null, focusToday: 0 };
+
+const app = document.getElementById('app')!;
+const DARK = ['calm'];
+const NAVV = ['home', 'stats', 'review', 'settings'];
+const now = () => Date.now();
+const today = () => D.all.filter(c => c.ts >= St.startOfDay());
+const greet = () => {
+  const h = new Date().getHours();
+  const g = h < 11 ? 'Guten Morgen' : h < 18 ? 'Guten Tag' : 'Guten Abend';
+  const n = S.set.name.trim();
+  return S.set.useName && n ? `${g}, ${esc(n)}.` : `${g}.`;
+};
+const lastEnergy = () => D.all.length ? D.all.reduce((a, b) => (a.ts > b.ts ? a : b)).energyAfter : 3;
+const isStandalone = () => matchMedia('(display-mode: standalone)').matches || (navigator as unknown as { standalone?: boolean }).standalone === true;
+
+/* ---------------- Ansichten ---------------- */
+const V: Record<string, () => string> = {
+  /* Onboarding */
+  o1: () => `<div class="ill" aria-hidden="true"><i style="width:200px;height:200px;opacity:.10"></i><i style="width:150px;height:150px;opacity:.18"></i>${face(4, 104, '#3b6a72', '#fff')}</div>
+    ${steps(1, 5)}<h1 class="h1">Willkommen</h1><p class="sub" style="font-size:17px">Diese App hilft dir, Reize und Energie im Blick zu behalten und in schwierigen Momenten wieder runterzukommen.</p>
+    ${spacer}<button class="btn pri" data-go="o2">Weiter</button><button class="btn txt" data-go="o5">Überspringen</button>`,
+  o2: () => `${top('o1', 'Zurück')}${steps(2, 5)}<h1 class="h1">So funktioniert es</h1>
+    <ul class="list">${[['plus', 'Einchecken', 'Tippe an, was gerade los ist.'], ['hand-heart', 'Was jetzt hilft', 'Kurze Schritte, eine Sache nach der anderen.'], ['check', 'Hat es geholfen?', 'Ja, ein bisschen oder nein.'], ['chart-column', 'Muster sehen', 'Die Statistik zeigt, was dir guttut.']].map(x => `<li><span class="n">${svg(x[0])}</span><div><b>${x[1]}</b><small>${x[2]}</small></div></li>`).join('')}</ul>
+    ${spacer}<button class="btn pri" data-go="o3">Weiter</button>`,
+  o3: () => `${top('o2', 'Zurück')}${steps(3, 5)}<h1 class="h1">Wie soll die App dich ansprechen?</h1>
+    <div class="grp">${rad('useName', 'ja', 'Mit meinem Namen', S.set.useName)}${S.set.useName ? `<input class="field" data-in="name" value="${esc(S.set.name)}" placeholder="Dein Name" autocomplete="given-name" maxlength="40" aria-label="Dein Name">` : ''}${rad('useName', 'nein', 'Lieber ohne Namen', !S.set.useName)}</div>
+    <p class="sub">Das kannst du später in den Einstellungen ändern.</p>
+    ${spacer}<button class="btn pri" data-go="o4">Weiter</button>`,
+  o4: () => `${top('o3', 'Zurück')}${steps(4, 5)}<h1 class="h1">Soll die App nachfragen?</h1><p class="sub">Eine kurze Frage zu Energie und der letzten Stunde.</p>
+    <div class="grp">${rad('rem', '2', 'Alle 2 Stunden', S.set.rem === '2')}${rad('rem', '4', 'Alle 4 Stunden', S.set.rem === '4')}${rad('rem', '0', 'Nur wenn ich selbst einchecke', S.set.rem === '0')}</div>
+    ${info('Gut zu wissen', 'In dieser Testversion fragt die App noch nicht nach.', 'Erinnerungen kommen mit der App für iOS und Android. Deine Wahl wird schon gespeichert. Zwischen 20 und 9 Uhr und während eines Fokus fragt die App nie.')}
+    ${spacer}<button class="btn pri" data-go="o5">Weiter</button>`,
+  o5: () => `${top('o4', 'Zurück')}${steps(5, 5)}<h1 class="h1">Bevor es losgeht</h1>
+    ${info('Wichtig', 'Pegel ist eine Alltagshilfe, keine Therapie.', 'Die App stellt keine Diagnosen. Wenn es dir dauerhaft schlecht geht, sprich mit einer Ärztin, einem Arzt oder einer Beratungsstelle.')}
+    <ul class="list"><li><span class="n">${svg('lock-keyhole')}</span><div><b>Deine Daten bleiben bei dir</b><small>Gespeichert nur auf diesem Gerät, ohne Konto. Du kannst sie jederzeit exportieren oder löschen.</small></div></li></ul>
+    ${spacer}<button class="btn pri" data-onbdone>Los geht's</button>`,
+
+  /* Heute */
+  home: () => {
+    const t = today();
+    const reize = t.filter(St.isSens).length;
+    const f = D.focus;
+    const fOver = f && f.plannedEnd <= now();
+    return `<div><p class="sub">${St.fmtDate(now())}</p><h1 class="h1" style="font-size:24px">${greet()}</h1></div>
+    ${scale('energy', 'Wie viel Energie hast du gerade?', S.energy)}
+    ${S.energyDirty ? `<button class="btn sec" data-esave>Energie ${S.energy} speichern</button>` : ''}
+    <div class="grp"><p class="lbl">Heute bisher</p><div class="row3">${[[String(t.length), 'Check-ins'], [String(reize), 'Reize'], [t.length ? St.num1(St.avgEnergy(t)) : '–', 'Energie Ø']].map(x => `<div class="flat"><b>${x[0]}</b><small>${x[1]}</small></div>`).join('')}</div></div>
+    <div class="grp"><p class="lbl">Was möchtest du tun?</p>
+    ${fOver ? act('warm', 'focusDone', 'hourglass', 'Fokus ist vorbei', 'Kurz sagen, wie er lief') : ''}
+    ${act('pri', 'c1', 'plus', 'Einchecken', 'Was ist gerade los?')}
+    <div class="mini"><button data-go="${f ? (fOver ? 'focusDone' : 'focusOn') : 'focus'}">${svg('hourglass')}${f ? 'Fokus läuft' : 'Fokus'}${svg('chevron-right')}</button><button class="calm" data-go="calmH">${svg('moon')}Zu viel${svg('chevron-right')}</button></div></div>
+    ${isStandalone() ? '' : `<button class="btn txt" data-go="install" style="font-size:15px;font-weight:500">${svg('download')}Auf den Home-Bildschirm legen</button>`}`;
+  },
+
+  /* Check-in */
+  c1: () => `${top('home', 'Abbrechen', '1 von 4')}${steps(1, 4)}<h1 class="h1">Was ist gerade los?</h1><p class="sub">Tippe alles an, was passt.</p>
+    ${CATS.map(c => `<div class="grp"><p class="cat">${svg(c[1])}${c[0]}</p><div class="tiles">${c[2].map(x => `<button class="tile ${S.sel.has(x[0]) ? 'on' : ''}" data-t="${esc(x[0])}" aria-pressed="${S.sel.has(x[0])}">${svg(x[1])}${x[0]}</button>`).join('')}</div></div>`).join('')}
+    <div class="grp" style="margin-top:6px"><button class="btn sec" data-energyonly>Nur Energie notieren</button>
+    <button class="btn pri" data-go="c2" ${S.sel.size ? '' : 'disabled'}>Weiter${S.sel.size ? ` (${S.sel.size} gewählt)` : ''}</button></div>`,
+  c2: () => {
+    const plan = S.sel.has(PLAN), sens = [...S.sel].some(x => SENS.includes(x));
+    const opts = plan ? WHY.plan : sens ? WHY.sens : WHY.gen;
+    if (!opts.includes(S.why)) S.why = opts[0];
+    return `${top('c1', 'Zurück', '2 von 4')}${steps(2, 4)}<h1 class="h1">Warum genau?</h1>
+    <div class="grp"><p class="lbl">${plan ? 'Der Plan hat sich geändert, weil …' : 'Wo oder wodurch?'}</p>${opts.map(o => rad('why', o, o, S.why === o)).join('')}</div>
+    ${plan ? `<div class="grp"><p class="lbl">Wann betrifft dich das?</p>${rad('when', 'today', 'Heute', S.when === 'today')}${rad('when', 'later', 'Morgen oder später', S.when === 'later')}</div>` : ''}
+    ${spacer}<button class="btn pri" data-start>Weiter</button>`;
+  },
+  help: () => {
+    const st = HELP[S.help], n = st.length, last = S.i >= n - 1;
+    return `${top('c2', 'Zurück', '3 von 4')}${steps(3, 4)}<h1 class="h1">Was jetzt hilft</h1>
+    ${info('Schritt ' + (S.i + 1) + ' von ' + n, st[S.i])}
+    ${!last ? `<div class="grp"><p class="lbl">Danach kommt</p>${st.slice(S.i + 1).map((t, k) => `<p class="sub" style="margin:0">${S.i + k + 2} · ${t}</p>`).join('')}</div>` : ''}
+    ${spacer}<button class="btn pri" data-next>${last ? 'Fertig' : 'Nächster Schritt'}</button><button class="btn sec" data-go="calmF">Pause einlegen</button>`;
+  },
+  calm: () => `<div class="top"><button class="back" data-calmclose>${svg('x')}Schließen</button><button class="pill" data-snd aria-pressed="${S.set.sound}">${svg(S.set.sound ? 'volume-2' : 'volume-x')}${S.set.sound ? 'Klang an' : 'Klang aus'}</button></div>
+    ${spacer}
+    <h1 class="h1 center" style="font-size:30px">Du bist sicher.</h1><p class="sub center" style="font-size:17px">Nichts muss jetzt entschieden werden.</p>
+    <div class="breath ${S.set.motion ? '' : 'still'}" aria-hidden="true"><i class="o"></i><i class="c"></i></div>
+    <p class="sub center" id="phase" aria-live="polite">Einatmen …</p>
+    ${info('Eine Idee', IDEAS[S.idea])}
+    ${spacer}
+    <div style="display:flex;gap:10px"><button class="btn sec" data-idea>Andere Idee</button><button class="btn pri" data-calmclose>Mir geht's besser</button></div>`,
+  ask: () => {
+    const en = S.from === 'energy';
+    return `${top(en ? 'c1' : 'help', 'Zurück', en ? '' : '4 von 4')}${en ? '' : steps(4, 4)}<h1 class="h1">${en ? 'Energie notieren' : 'Hat dir das geholfen?'}</h1>
+    ${en ? '' : `<div class="grp"><p class="lbl">Wähle eine Antwort</p>${rad('helped', 'ja', 'Ja, hat geholfen', S.helped === 'ja')}${rad('helped', 'bisschen', 'Ein bisschen', S.helped === 'bisschen')}${rad('helped', 'nein', 'Nein, eher nicht', S.helped === 'nein')}</div>`}
+    ${scale('after', en ? 'Wie viel Energie hast du gerade?' : 'Wie ist deine Energie jetzt?', S.after)}
+    ${en ? '' : (S.reflOpen ? reflBox('refl', 'Was ist passiert, und wie bist du damit umgegangen? (optional)', S.refl) : `<button class="btn txt" data-reflopen>${svg('plus')}Kurz reflektieren (optional)</button>`)}
+    ${en || !S.before || !S.after ? '' : `<div class="flat" style="display:flex;gap:8px;align-items:center;color:var(--m);font-size:14px">${svg('info')}Vorher ${S.before} · jetzt ${S.after}</div>`}
+    ${spacer}<button class="btn pri" data-save ${(!en && !S.helped) || !S.after ? 'disabled' : ''}>Speichern</button>`;
+  },
+
+  /* Fokus */
+  focus: () => `${top('home', 'Heute')}<h1 class="h1">Fokus starten</h1><p class="sub">Eine Zeit nur für eine Sache. In der App-Version kommen währenddessen keine Erinnerungen.</p>
+    <div class="grp"><p class="lbl">Wie lange?</p>${rad('fl', '1', '1 Stunde', S.fl === '1')}${rad('fl', '2', '2 Stunden', S.fl === '2')}${rad('fl', '3', '3 Stunden', S.fl === '3')}</div>
+    ${info('Danach', 'Die App fragt einmal, wie der Fokus lief.')}
+    ${spacer}<button class="btn pri" data-fstart>Fokus starten</button>`,
+  focusOn: () => {
+    const f = D.focus; if (!f) return V.focus();
+    const pr = Math.min(100, Math.max(0, (now() - f.start) / (f.plannedEnd - f.start) * 100));
+    return `${top('home', 'Heute')}<div class="focusc" style="--pr:${pr.toFixed(1)}%"><div class="fh">${svg('hourglass')}Fokus läuft</div><b>bis ${St.hm(f.plannedEnd)}</b><span style="opacity:.85;font-size:15px">${f.distractions.length ? `${f.distractions.length}× abgelenkt, das ist okay` : 'Eine Sache nach der anderen'}</span><div class="tr"><i></i></div></div>
+    ${act('warm', 'dis', 'hand-heart', 'Ich wurde abgelenkt', 'Kurz eintragen, dann weiter')}
+    ${spacer}<button class="btn sec" data-go="focusDone">Fokus beenden</button>`;
+  },
+  dis: () => `${top('focusOn', 'Zurück')}<h1 class="h1">Abgelenkt</h1>
+    <div class="grp"><p class="lbl">Wodurch? (wenn du magst)</p><div class="chips">${DIS_WHAT.map(x => `<button class="chip ${S.dis.has(x) ? 'on' : ''}" data-d="${x}" aria-pressed="${S.dis.has(x)}">${x}</button>`).join('')}</div></div>
+    <div class="grp"><p class="lbl">Wie fühlt sich das an?</p><div class="chips">${DIS_FEEL.map(x => `<button class="chip ${S.dis.has(x) ? 'on' : ''}" data-d="${x}" aria-pressed="${S.dis.has(x)}">${x}</button>`).join('')}</div></div>
+    ${spacer}<button class="btn pri" data-dsave>Eintragen und weiter fokussieren</button>`,
+  focusDone: () => `${top(D.focus && D.focus.plannedEnd > now() ? 'focusOn' : 'home', 'Zurück')}<h1 class="h1">Wie lief der Fokus?</h1>
+    <div class="grp">${['Gut', 'Geht so', 'Schwierig'].map(x => rad('frating', x, x, S.frating === x)).join('')}</div>
+    ${spacer}<button class="btn pri" data-fend ${S.frating ? '' : 'disabled'}>Fokus abschließen</button>`,
+
+  /* Statistik */
+  stats: () => {
+    const from = St.periodStart(S.per);
+    const cs = D.all.filter(c => c.ts >= from);
+    const B = St.bars(S.per, cs);
+    const rates = St.helpRates(cs).slice(0, 3);
+    const trig = St.topTriggers(cs);
+    const maxT = trig.length ? trig[0][1] : 1;
+    const refl = St.reflections(cs, D.days, from);
+    return `<h1 class="h1">Statistik</h1><div class="seg" role="tablist">${(['Heute', 'Woche', 'Monat', 'Jahr'] as St.Period[]).map(p => `<button data-per="${p}" class="${S.per === p ? 'on' : ''}" role="tab" aria-selected="${S.per === p}">${p}</button>`).join('')}</div>
+    <div class="row3">${[[String(cs.length), 'Check-ins'], [String(cs.filter(St.isSens).length), 'Reize'], [cs.length ? St.num1(St.avgEnergy(cs)) : '–', 'Energie Ø']].map(x => `<div class="white" style="padding:12px"><b style="font-size:21px;display:block">${x[0]}</b><small class="sub" style="font-size:12px">${x[1]}</small></div>`).join('')}</div>
+    ${cs.length ? '' : `<p class="empty">Noch keine Einträge in diesem Zeitraum. Je öfter du eincheckst, desto mehr Muster werden sichtbar.</p>`}
+    <div class="white"><p class="lbl" style="margin-bottom:8px">Energie</p><div class="bars">${B.map(x => `<div><span class="${isNaN(x.value) ? 'none' : x.plan ? 'x' : ''}" style="height:${isNaN(x.value) ? 0 : x.value / 5 * 100}%"></span>${x.label}</div>`).join('')}</div><p class="sub" style="font-size:12px;margin-top:6px">Orange: mit Planänderung</p></div>
+    <div class="white" style="display:flex;flex-direction:column;gap:8px"><p class="lbl">Was hilft dir</p>${rates.length ? rates.map(x => `<div class="hb"><span>${x.label}</span><span class="t"><i style="width:${x.pct}%"></i></span><b>${x.pct} %</b></div>`).join('') : '<p class="empty">Noch keine Hilfen bewertet.</p>'}</div>
+    <div class="white" style="display:flex;flex-direction:column;gap:8px"><p class="lbl">Häufigste Auslöser</p>${trig.length ? trig.map(x => `<div class="hb"><span>${esc(x[0])}</span><span class="t"><i class="o" style="width:${x[1] / maxT * 100}%"></i></span><b>${x[1]}×</b></div>`).join('') : '<p class="empty">Noch keine Auslöser.</p>'}</div>
+    <div class="white"><p class="lbl" style="margin-bottom:4px">Deine Reflexionen</p>${refl.length ? refl.map(r => `<div class="refl">${face(r.face, 30)}<div><small>${St.fmtDate(r.ts, { weekday: 'short' })}, ${r.day ? 'Tag' : St.hm(r.ts)}</small><p>${esc(r.text)}</p></div></div>`).join('') : '<p class="empty">Noch keine Reflexionen.</p>'}</div>
+    ${act('', 'wk', 'sparkles', 'Wochenrückblick ansehen', 'Deine letzten 7 Tage in fünf Karten')}`;
+  },
+
+  /* Rückblick / Tagesabschluss */
+  review: () => {
+    const t = today().sort((a, b) => a.ts - b.ts);
+    const flows = t.filter(c => c.kind === 'flow');
+    const good = flows.filter(c => c.helped === 'ja' || c.helped === 'bisschen').length;
+    const dayDone = D.days.find(d => d.date === St.dayKey(now()));
+    const planHelp = St.helpRates(D.all.filter(St.isPlan))[0];
+    return `<div><p class="sub">${St.fmtDate(now())}</p><h1 class="h1">Dein Tag</h1></div>
+    <div class="row3">${[[String(t.filter(St.isSens).length), 'Reize'], [flows.length ? `${good} von ${flows.length}` : '–', 'hat geholfen'], [String(D.focusToday), 'Fokus']].map(x => `<div class="white" style="padding:12px"><b style="font-size:19px;display:block">${x[0]}</b><small class="sub" style="font-size:12px">${x[1]}</small></div>`).join('')}</div>
+    <div class="white"><p class="lbl">So bist du damit umgegangen</p>${t.length ? t.map(c => `<div class="ev"><span class="tm">${St.hm(c.ts)}</span><span class="d"><b>${c.kind === 'energy' ? 'Energie notiert' : esc(c.triggers.join(', '))}</b><small>${c.help ? 'Hilfe: ' + HELP_LABEL[c.help] : 'Energie ' + c.energyAfter + ' von 5'}</small></span>${c.helped ? `<span class="tg ${c.helped === 'ja' ? 'y' : c.helped === 'nein' ? 'n' : 'm'}">${HELPED_LABEL[c.helped]}</span>` : ''}</div>`).join('') : '<p class="empty" style="margin-top:6px">Heute noch keine Einträge.</p>'}</div>
+    ${planHelp && planHelp.n >= 3 ? info('Eine Beobachtung', `Nach Planänderungen hilft dir „${planHelp.label}“ in ${planHelp.pct} % der Fälle.`) : ''}
+    <div class="grp"><p class="lbl">Abschließen und zurückschauen</p>${act('pri', 'ev1', 'sun', dayDone ? 'Tagesabschluss ändern' : 'Tag abschließen', dayDone ? 'Schon gespeichert, du kannst ihn anpassen' : 'Zwei Fragen und kurz reflektieren')}${act('', 'wk', 'sparkles', 'Dein Wochenrückblick', 'Deine letzten 7 Tage in fünf Karten')}</div>`;
+  },
+  ev1: () => `${top('review', 'Zurück', '1 von 3')}${steps(1, 3)}<h1 class="h1">Dein Tag neigt sich dem Ende zu</h1>
+    ${scale('dayHard', 'Wie anstrengend war der Tag?', S.dayHard, '1 = kaum', '5 = sehr')}
+    <div class="grp"><p style="margin:0;font-weight:600">Wie hast du dich überwiegend gefühlt?</p>${moodPick('dayMood', S.dayMood)}</div>
+    ${spacer}<button class="btn pri" data-go="ev2" ${S.dayHard && S.dayMood ? '' : 'disabled'}>Weiter</button>`,
+  ev2: () => `${top('ev1', 'Zurück', '2 von 3')}${steps(2, 3)}<h1 class="h1">Möchtest du kurz reflektieren?</h1><p class="sub">Freiwillig. Was war heute wichtig, und wie bist du damit umgegangen?</p>
+    ${reflBox('dayRefl', 'Deine Gedanken zum Tag', S.dayRefl)}
+    ${spacer}<button class="btn pri" data-go="ev3">Weiter</button><button class="btn txt" data-go="ev3">Überspringen</button>`,
+  ev3: () => {
+    const t = today(), e = St.avgEnergy(t);
+    const good = t.filter(c => c.helped === 'ja' || c.helped === 'bisschen');
+    const has = t.length > 0, ef = Math.round(e);
+    const note = !has ? info('Gut zu wissen', 'Heute gibt es keine Einträge zum Vergleichen.', 'Dein Gefühl zählt trotzdem.')
+      : S.dayMood <= 2 && ef >= 3 ? info('Gut zu wissen', 'Dein Tag hatte auch gute Momente.', 'Das Gefühl am Abend ist oft schwerer als der ganze Tag.')
+        : Math.abs(S.dayMood - ef) <= 1 ? info('Gut zu wissen', 'Dein Gefühl passt gut zu deinen Einträgen.')
+          : info('Gut zu wissen', 'Dein Gefühl und deine Einträge sind verschieden.', 'Beides darf so sein. Die Einträge zeigen nur einzelne Momente.');
+    return `${top('ev2', 'Zurück', '3 von 3')}${steps(3, 3)}<h1 class="h1">Dein Tag in Kürze</h1>
+    <div class="cmp"><div style="background:var(--c)"><small>Dein Gefühl</small>${face(S.dayMood, 44)}<b>${MOODL[S.dayMood]}</b><small>Anstrengung ${S.dayHard} von 5</small></div>
+    <div style="background:var(--s);border:1px solid var(--l)"><small>Deine Einträge</small>${has ? `${face(ef, 44)}<b>${MOODL[ef] === 'gemischt' ? 'eher gemischt' : MOODL[ef]}</b><small>Energie Ø ${St.num1(e)} von 5</small>` : '<b>keine</b><small>Heute nicht eingecheckt</small>'}</div></div>
+    ${good.length ? `<div class="white"><p class="lbl">Was heute auch passiert ist</p><ul class="list" style="margin-top:8px">${good.slice(0, 4).map(c => `<li><span class="n">${svg('check')}</span><div><small style="color:var(--k);font-size:15px">${St.hm(c.ts)} · „${HELP_LABEL[c.help!]}“ hat ${c.helped === 'ja' ? '' : 'ein bisschen '}geholfen</small></div></li>`).join('')}</ul></div>` : ''}
+    ${note}
+    ${spacer}<button class="btn pri" data-evdone>Tag speichern</button>`;
+  },
+  wk: () => {
+    const end = now(), from = St.startOfDay(end - 6 * St.DAY), prevFrom = from - 7 * St.DAY;
+    const cs = D.all.filter(c => c.ts >= from), prev = D.all.filter(c => c.ts >= prevFrom && c.ts < from);
+    const best = St.helpRates(cs)[0];
+    const wd = St.busiestWeekday(cs);
+    const moments = St.reflections(cs, D.days, from, 50).sort((a, b) => b.face - a.face || b.ts - a.ts);
+    const m = moments[0];
+    const range = `${St.fmtDate(from, { day: 'numeric', month: 'long' })} bis ${St.fmtDate(end, { day: 'numeric', month: 'long' })}`;
+    const st = [
+      `<span class="k">${range}</span><span class="big">Deine Woche</span>${face(4, 96, 'rgba(255,255,255,.18)', '#fff')}<span class="k">Tippe, um weiterzugehen</span>`,
+      `<span class="k">Du hast eingecheckt</span><span class="big">${cs.length} Mal</span>${wd ? `<span class="mid">Am häufigsten am ${wd}.</span>` : ''}<span class="k">${prev.length ? `In den 7 Tagen davor: ${prev.length} Mal.` : 'Jeder Eintrag zählt.'}</span>`,
+      best ? `<span class="k">Am besten geholfen hat dir</span><span class="big">${best.label}</span><span class="mid">in ${best.pct} % der Fälle</span>` : `<span class="k">Was dir hilft</span><span class="mid">Diese Woche hast du noch keine Hilfe bewertet. Das kommt mit der Zeit.</span>`,
+      m ? `<span class="k">Ein guter Moment</span><span class="mid">„${esc(m.text)}“</span><span class="k">${St.fmtDate(m.ts, { weekday: 'long' })}${m.day ? '' : ', ' + St.hm(m.ts)}</span>${face(m.face, 64, 'rgba(255,255,255,.18)', '#fff')}` : `<span class="k">Ein guter Moment</span><span class="mid">Diese Woche gibt es noch keine Reflexion. Beim nächsten Check-in kannst du kurz eine schreiben.</span>`,
+      null][S.wi];
+    return `<div class="top"><button class="back" data-go="review">${svg('x')}Schließen</button><span class="sub">${S.wi + 1} von 5</span></div><div class="sbar">${[0, 1, 2, 3, 4].map(i => `<i class="${i <= S.wi ? 'on' : ''}"></i>`).join('')}</div>
+    ${st ? `<button class="story s${S.wi}" data-wnext>${st}</button>` : `<h1 class="h1">Wie war deine Woche für dich?</h1>${moodPick('weekMood', S.weekMood)}${reflBox('weekRefl', 'Was nimmst du aus dieser Woche mit? (optional)', S.weekRefl)}${spacer}<button class="btn pri" data-wkdone ${S.weekMood ? '' : 'disabled'}>Woche speichern</button>`}`;
+  },
+
+  /* Einstellungen */
+  settings: () => {
+    const r = (t: string, s: string | null, c: string, cls = '') => `<div class="r ${cls}"><div>${t}${s ? `<small>${s}</small>` : ''}</div>${c}</div>`;
+    const val = (t: string, attr: string) => `<button class="val" ${attr}>${t}${svg('chevron-right')}</button>`;
+    return `<h1 class="h1">Einstellungen</h1>
+    <p class="lbl">Profil</p><div class="set">${r('Mit Namen ansprechen', null, sw('useName', S.set.useName, 'Mit Namen ansprechen'))}${S.set.useName ? r('Name', null, `<input class="field" data-in="name" value="${esc(S.set.name)}" placeholder="Dein Name" maxlength="40" aria-label="Name" style="max-width:55%">`) : ''}</div>
+    <p class="lbl">Erinnerungen</p><div class="set">${r('Erinnerungen', 'Kommen mit der App-Version', sw('remOn', S.set.remOn, 'Erinnerungen'))}${r('Wie oft', null, val(S.set.rem === '0' ? 'nur selbst' : 'alle ' + S.set.rem + ' Std', 'data-remcycle'))}${r('Zeitfenster', 'Außerhalb davon ist Ruhe', '<span class="sub">9 – 20 Uhr</span>')}${r('Am Wochenende', null, sw('weekend', S.set.weekend, 'Am Wochenende'))}</div>
+    <p class="lbl">Ruhe-Ansicht</p><div class="set">${r('Sanfter Klang', 'Kalimba-Ton beim Atmen', sw('sound', S.set.sound, 'Sanfter Klang'))}${r('Bewegung', 'Atemkreis animieren', sw('motion', S.set.motion, 'Bewegung'))}</div>
+    <p class="lbl">Deine Daten</p><div class="set">${r('Sicherung speichern', 'Alle Daten als Datei (JSON)', val('Speichern', 'data-expjson'))}${r('Tabelle exportieren', 'Check-ins als CSV, z. B. für Excel', val('CSV', 'data-expcsv'))}${r('Sicherung laden', 'Ersetzt die Daten auf diesem Gerät', val('Laden', 'data-imp'))}${r('Alles löschen', null, val('Löschen', 'data-go="del"'))}</div>
+    <input type="file" id="impfile" accept="application/json,.json" class="hidden">
+    ${S.importErr ? `<div class="info" role="alert"><div class="ih">${svg('info')}Sicherung</div><b>${esc(S.importErr)}</b></div>` : ''}
+    <p class="lbl">Über Pegel</p><div class="set">${r('Auf den Home-Bildschirm', isStandalone() ? 'Ist schon installiert' : 'Wichtig, damit deine Daten sicher bleiben', isStandalone() ? '' : val('Anleitung', 'data-go="install"'))}${r('Datenschutz und Hinweise', null, val('Lesen', 'data-go="about"'))}</div>
+    <p class="sub" style="font-size:13px;text-align:center">Pegel ${__VERSION__} · Testversion</p>`;
+  },
+  install: () => {
+    const ios = /iPhone|iPad|iPod/.test(navigator.userAgent);
+    return `${top('settings', 'Zurück')}<h1 class="h1">Auf den Home-Bildschirm</h1>
+    <p class="sub">Dann öffnet sich Pegel wie eine App, funktioniert ohne Internet, und ${ios ? 'iOS' : 'dein Handy'} löscht deine Daten nicht von selbst.</p>
+    <div class="white"><p class="lbl">${ios ? 'iPhone (Safari)' : 'Android (Chrome)'}</p><ul class="list" style="margin-top:10px">${(ios
+      ? [['1', 'Unten auf das Teilen-Symbol tippen', 'Das Quadrat mit dem Pfeil nach oben'], ['2', '„Zum Home-Bildschirm“ wählen', 'Eventuell etwas nach unten scrollen'], ['3', '„Hinzufügen“ tippen', 'Ab jetzt Pegel immer über das Symbol öffnen']]
+      : [['1', 'Oben rechts auf die drei Punkte tippen', ''], ['2', '„Zum Startbildschirm hinzufügen“ oder „App installieren“', ''], ['3', 'Bestätigen', 'Ab jetzt Pegel immer über das Symbol öffnen']]
+    ).map(x => `<li><span class="n">${x[0]}</span><div><b>${x[1]}</b>${x[2] ? `<small>${x[2]}</small>` : ''}</div></li>`).join('')}</ul></div>
+    ${info('Gut zu wissen', 'Die Daten im Browser und in der Home-Bildschirm-App sind getrennt.', 'Auf dem iPhone siehst du in der App also nicht, was du vorher im Browser eingetragen hast. Mit „Sicherung speichern“ und „Sicherung laden“ kannst du sie übertragen.')}`;
+  },
+  about: () => `${top('settings', 'Zurück')}<h1 class="h1">Datenschutz und Hinweise</h1>
+    <ul class="list">
+     <li><span class="n">${svg('lock-keyhole')}</span><div><b>Nur auf diesem Gerät</b><small>Alles, was du einträgst, liegt nur in der Datenbank dieses Browsers. Es gibt kein Konto, keinen Server, keine Werbung und keine Analyse.</small></div></li>
+     <li><span class="n">${svg('shield-check')}</span><div><b>Keine Verbindungen nach außen</b><small>Die App lädt nur ihre eigenen Dateien, auch die Schrift. Das ist technisch festgelegt.</small></div></li>
+     <li><span class="n">${svg('download')}</span><div><b>Du hast die Kontrolle</b><small>Sicherung speichern, Tabelle exportieren oder alles löschen findest du in den Einstellungen.</small></div></li>
+     <li><span class="n">${svg('info')}</span><div><b>Sicherungsdateien</b><small>Die Datei ist nicht verschlüsselt. Bewahre sie so auf wie ein Tagebuch.</small></div></li>
+    </ul>
+    ${info('Wichtig', 'Pegel ist eine Alltagshilfe, keine Therapie.', 'Die App stellt keine Diagnosen. Wenn es dir dauerhaft schlecht geht, sprich mit einer Ärztin, einem Arzt oder einer Beratungsstelle.')}
+    <p class="sub" style="font-size:13px">Icons: Lucide (ISC-Lizenz). Schrift: Atkinson Hyperlegible Next (SIL Open Font License). „Pegel“ ist ein Arbeitstitel.</p>`,
+  del: () => `${top('settings', 'Abbrechen')}<h1 class="h1">Alles löschen?</h1>
+    ${info('Achtung', 'Alle Check-ins, Reflexionen, Tage und Einstellungen auf diesem Gerät werden gelöscht.', 'Das lässt sich nicht rückgängig machen. Wenn du sie behalten willst, speichere vorher eine Sicherung.')}
+    ${spacer}<button class="btn sec" data-expjson>Vorher Sicherung speichern</button><button class="btn danger" data-delall>Ja, alles löschen</button>`,
+  imp: () => {
+    const b = S.pendingImport!;
+    return `${top('settings', 'Abbrechen')}<h1 class="h1">Sicherung laden?</h1>
+    <div class="white"><p class="lbl">In der Datei</p><p style="margin:6px 0 0">${b.checkins.length} Check-ins, ${b.days.length} Tage, ${b.weeks.length} Wochen<br><small class="sub">gespeichert am ${St.fmtDate(Date.parse(b.exportedAt) || 0, { day: 'numeric', month: 'long', year: 'numeric' })}</small></p></div>
+    ${info('Achtung', 'Die Daten auf diesem Gerät werden durch die Sicherung ersetzt.')}
+    ${spacer}<button class="btn pri" data-impok>Sicherung laden</button>`;
+  }
+};
+
+/* ---------------- Darstellung ---------------- */
+let timer: number | undefined, tick: number | undefined, ac: AudioContext | null = null, ph = 0, toastT: number | undefined;
+const notes = [523.25, 587.33, 659.25, 783.99, 880];
+function chime() {
+  if (!ac) return;
+  try {
+    const t = ac.currentTime, f = notes[Math.floor(Math.random() * notes.length)];
+    ([[1, 0.12], [4.0, 0.02]] as const).forEach(([m, g]) => {
+      const o = ac!.createOscillator(), gn = ac!.createGain();
+      o.type = 'sine'; o.frequency.value = f * m;
+      gn.gain.setValueAtTime(0, t); gn.gain.linearRampToValueAtTime(g, t + 0.01); gn.gain.exponentialRampToValueAtTime(0.0001, t + 2.2);
+      o.connect(gn).connect(ac!.destination); o.start(t); o.stop(t + 2.3);
+    });
+  } catch { /* Ton ist optional */ }
+}
+function audioOn() { try { ac ??= new (window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext)(); ac.resume(); } catch { /* ohne Ton */ } }
+function breathLoop() {
+  clearInterval(timer); ph = 0;
+  const el = () => document.getElementById('phase');
+  timer = window.setInterval(() => {
+    ph ^= 1; const e = el(); if (!e) { clearInterval(timer); return; }
+    e.textContent = ph ? 'Ausatmen …' : 'Einatmen …';
+    if (S.set.sound) chime();
+  }, 4000);
+}
+
+function render() {
+  const v = S.v;
+  const dark = DARK.includes(v);
+  app.className = 'scr' + (dark ? ' dark' : '');
+  document.body.classList.toggle('dark', dark);
+  document.querySelector('meta[name=theme-color]')?.setAttribute('content', dark ? '#1b2326' : '#f4f2ee');
+  app.innerHTML = `<main class="body ${NAVV.includes(v) ? 'nb' : ''}">${V[v]()}</main>${NAVV.includes(v) ? nav(v) : ''}${S.toast ? `<div class="toast" role="status">${esc(S.toast)}</div>` : ''}`;
+  if (v === 'calm') breathLoop(); else clearInterval(timer);
+  clearInterval(tick);
+  if (v === 'focusOn') tick = window.setInterval(() => { if (D.focus && D.focus.plannedEnd <= now()) go('focusDone'); else render(); }, 30000);
+  if (S.toast) { clearTimeout(toastT); toastT = window.setTimeout(() => { S.toast = ''; app.querySelector('.toast')?.remove(); }, 3500); }
+}
+
+async function load() {
+  [D.all, D.days, D.weeks, D.focus] = await Promise.all([DB.allCheckIns(), DB.allDays(), DB.allWeeks(), DB.activeFocus().then(f => f ?? null)]);
+  D.focusToday = (await DB.focusSince(St.startOfDay())).length;
+}
+
+async function go(v: string, toast = '') {
+  if (v === 'calmH') { S.from = 'home'; v = 'calm'; }
+  if (v === 'calmF') { S.from = 'flow'; v = 'calm'; }
+  if (v === 'wk' && S.v !== 'wk') { S.wi = 0; S.weekMood = 0; S.weekRefl = ''; }
+  if (v === 'ev1' && !S.v.startsWith('ev')) {
+    const d = D.days.find(x => x.date === St.dayKey(now()));
+    S.dayHard = d?.hard ?? 0; S.dayMood = d?.mood ?? 0; S.dayRefl = d?.refl ?? '';
+  }
+  if (v === 'focusDone') S.frating = '';
+  if (v !== 'settings') S.importErr = '';
+  await load();
+  if (v === 'home' && !S.energyDirty) S.energy = 0;
+  S.toast = toast; S.v = v; render();
+  app.querySelector('.body')?.scrollTo(0, 0);
+  (app.querySelector('h1') as HTMLElement | null)?.setAttribute('tabindex', '-1');
+}
+
+async function saveSet() { await DB.saveSettings(S.set); }
+function resetFlow() { S.sel = new Set(); S.why = ''; S.when = 'later'; S.i = 0; S.helped = null; S.before = 0; S.after = 0; S.refl = ''; S.reflOpen = false; }
+
+/* ---------------- Eingaben ---------------- */
+app.addEventListener('click', async e => {
+  const t = (e.target as HTMLElement).closest('button'); if (!t || t.disabled) return;
+  const d = t.dataset;
+  if (d.go) { await go(d.go); return; }
+  if (d.sc) {
+    const n = +d.n!;
+    if (d.sc === 'energy') { S.energy = n; S.energyDirty = true; }
+    else if (d.sc === 'after') S.after = n;
+    else if (d.sc === 'dayHard') S.dayHard = n;
+    else if (d.sc === 'dayMood') S.dayMood = n;
+    else if (d.sc === 'weekMood') S.weekMood = n;
+  }
+  else if (d.t) { S.sel.has(d.t) ? S.sel.delete(d.t) : S.sel.add(d.t); }
+  else if (d.r) {
+    const k = d.r, val = d.val!;
+    if (k === 'useName') { S.set.useName = val === 'ja'; await saveSet(); }
+    else if (k === 'rem') { S.set.rem = val as Settings['rem']; await saveSet(); }
+    else if (k === 'why') S.why = val;
+    else if (k === 'when') S.when = val as 'today' | 'later';
+    else if (k === 'helped') S.helped = val as Helped;
+    else if (k === 'fl') S.fl = val;
+    else if (k === 'frating') S.frating = val;
+  }
+  else if ('onbdone' in d) { S.set.onboarded = true; await saveSet(); navigator.storage?.persist?.().catch(() => { }); await go('home'); return; }
+  else if ('esave' in d) {
+    await DB.addCheckIn({ ts: now(), kind: 'energy', triggers: [], energyAfter: S.energy });
+    S.energyDirty = false; await go('home', `Energie ${S.energy} gespeichert.`); return;
+  }
+  else if ('energyonly' in d) { S.from = 'energy'; S.after = S.energy || 0; await go('ask'); return; }
+  else if ('start' in d) {
+    const plan = S.sel.has(PLAN), sens = [...S.sel].some(x => SENS.includes(x));
+    S.help = plan ? S.when : sens ? 'sens' : 'gen';
+    S.i = 0; S.helped = null; S.before = S.energy || lastEnergy(); S.after = 0; S.from = 'flow';
+    await go('help'); return;
+  }
+  else if ('next' in d) { if (S.i < HELP[S.help].length - 1) S.i++; else { await go('ask'); return; } }
+  else if ('snd' in d) { S.set.sound = !S.set.sound; if (S.set.sound) { audioOn(); chime(); } await saveSet(); }
+  else if ('idea' in d) { S.idea = (S.idea + 1) % IDEAS.length; }
+  else if ('calmclose' in d) { await go(S.from === 'flow' ? 'help' : 'home'); return; }
+  else if ('reflopen' in d) { S.reflOpen = true; render(); (document.getElementById('ta-refl') as HTMLTextAreaElement | null)?.focus(); return; }
+  else if ('save' in d) {
+    const en = S.from === 'energy';
+    const c: CheckIn = en
+      ? { ts: now(), kind: 'energy', triggers: [], energyAfter: S.after }
+      : { ts: now(), kind: 'flow', triggers: [...S.sel], why: S.why, when: S.sel.has(PLAN) ? S.when : undefined, help: S.help, helped: S.helped!, energyBefore: S.before, energyAfter: S.after, refl: S.refl.trim() ? S.refl.trim().slice(0, 400) : undefined };
+    await DB.addCheckIn(c);
+    resetFlow(); S.energyDirty = false;
+    await go('home', en ? 'Energie gespeichert.' : 'Gespeichert. Gut, dass du eingecheckt hast.'); return;
+  }
+  else if ('fstart' in d) {
+    const start = now();
+    await DB.putFocus({ start, plannedEnd: start + +S.fl * 3600000, distractions: [] });
+    await go('focusOn'); return;
+  }
+  else if (d.d) { S.dis.has(d.d) ? S.dis.delete(d.d) : S.dis.add(d.d); }
+  else if ('dsave' in d) {
+    if (D.focus) { D.focus.distractions.push({ ts: now(), tags: [...S.dis] }); await DB.putFocus(D.focus); }
+    S.dis = new Set(); await go('focusOn', "Eingetragen. Weiter geht's."); return;
+  }
+  else if ('fend' in d) {
+    if (D.focus) { D.focus.end = Math.min(now(), D.focus.plannedEnd); D.focus.rating = S.frating; await DB.putFocus(D.focus); }
+    await go('home', 'Fokus abgeschlossen.'); return;
+  }
+  else if (d.per) { S.per = d.per as St.Period; }
+  else if ('wnext' in d) { S.wi = Math.min(4, S.wi + 1); }
+  else if ('evdone' in d) {
+    await DB.putDay({ date: St.dayKey(now()), ts: now(), hard: S.dayHard, mood: S.dayMood, refl: S.dayRefl.trim().slice(0, 400) });
+    await go('review', 'Tag gespeichert. Schlaf gut.'); return;
+  }
+  else if ('wkdone' in d) {
+    await DB.putWeek({ weekStart: St.dayKey(St.startOfWeek()), ts: now(), mood: S.weekMood, refl: S.weekRefl.trim().slice(0, 400) });
+    S.wi = 0; await go('stats', 'Woche gespeichert.'); return;
+  }
+  else if (d.sw) {
+    const k = d.sw as 'useName' | 'remOn' | 'weekend' | 'sound' | 'motion';
+    S.set[k] = !S.set[k];
+    if (k === 'sound' && S.set.sound) audioOn();
+    await saveSet();
+  }
+  else if ('remcycle' in d) { S.set.rem = ({ '2': '4', '4': '0', '0': '2' } as const)[S.set.rem]; await saveSet(); }
+  else if ('expjson' in d) { await downloadJSON(await DB.exportAll()); return; }
+  else if ('expcsv' in d) { await downloadCSV(await DB.allCheckIns()); return; }
+  else if ('imp' in d) { (document.getElementById('impfile') as HTMLInputElement).click(); return; }
+  else if ('impok' in d) {
+    await DB.importAll(S.pendingImport!); S.pendingImport = null;
+    S.set = await DB.loadSettings(); await go('home', 'Sicherung geladen.'); return;
+  }
+  else if ('delall' in d) {
+    await DB.deleteAll(); S.set = { ...DB.DEFAULT_SETTINGS }; resetFlow();
+    await go('o1', 'Alle Daten wurden gelöscht.'); return;
+  }
+  render();
+});
+
+app.addEventListener('input', e => {
+  const el = e.target as HTMLInputElement | HTMLTextAreaElement;
+  if (el.dataset.in === 'name') { S.set.name = el.value.slice(0, 40); saveSet(); }
+  const k = el.dataset.ta as 'refl' | 'dayRefl' | 'weekRefl' | undefined;
+  if (k) { S[k] = el.value.slice(0, 400); const c = document.getElementById('cnt-' + k); if (c) c.textContent = S[k].length + ' / 400'; }
+});
+
+app.addEventListener('change', async e => {
+  const el = e.target as HTMLInputElement;
+  if (el.id !== 'impfile' || !el.files?.[0]) return;
+  try { S.pendingImport = await readBackupFile(el.files[0]); await go('imp'); }
+  catch (err) { S.importErr = (err as Error).message || 'Die Datei konnte nicht gelesen werden.'; render(); }
+});
+
+// Wenn die App wieder geöffnet wird: Daten neu laden (z. B. Fokus ist inzwischen vorbei)
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && NAVV.concat('focusOn').includes(S.v)) go(S.v); });
+
+/* ---------------- Start ---------------- */
+(async () => {
+  try {
+    S.set = await DB.loadSettings();
+    await go(S.set.onboarded ? 'home' : 'o1');
+  } catch {
+    app.innerHTML = `<main class="body"><h1 class="h1">Pegel kann hier nicht speichern</h1><p class="sub">Der Browser erlaubt keine lokale Datenbank. Das passiert oft im privaten Modus. Öffne Pegel bitte in einem normalen Fenster.</p></main>`;
+  }
+})();
