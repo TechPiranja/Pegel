@@ -68,18 +68,22 @@ export function energyLine(p: St.Period, cs0: CheckIn[], is: Impulse[]): string 
 export const E_ARC: Record<number, string> = { 1: '#e3a594', 2: '#ecc39a', 3: '#e9d79a', 4: '#c3d3a0', 5: '#9fc4b4' };
 export const E_INK: Record<number, string> = { 1: '#7a2c1e', 2: '#6e3f14', 3: '#5a4a0e', 4: '#3f5217', 5: '#22524a' };
 export function energyGauge(counts: number[], current: number | null, sub: string, trend: St.Trend): string {
-  const cx = 170, cy = 150, rx = 138, ry = 104, sw = 26, gap = 13; // Grad zwischen den Segmenten (Platz für runde Enden)
-  const span = (180 - 4 * gap) / 5;
+  const cx = 170, cy = 150, rx = 146, ry = 108, sw = 20, gapPx = 14; // sichtbare Lücke in Pixeln (die runden Enden liegen innerhalb der Segmentlänge)
+  // Segmente nach Bogenlänge verteilen, damit die Lücken überall gleich groß aussehen
+  const N = 720, len: number[] = [0];
+  for (let i = 1; i <= N; i++) { const t0 = (i - 1) / N * Math.PI, t1 = i / N * Math.PI; len.push(len[i - 1] + Math.hypot(rx * (Math.cos(t1) - Math.cos(t0)), ry * (Math.sin(t1) - Math.sin(t0)))); }
+  const total = len[N], segLen = (total - 4 * gapPx) / 5;
+  const degAt = (L: number) => { let i = len.findIndex(x => x >= L); if (i < 0) i = N; return 180 - i / N * 180; };
   const pt = (deg: number, k = 1) => [cx + rx * k * Math.cos(deg * Math.PI / 180), cy - ry * k * Math.sin(deg * Math.PI / 180)];
   const arc = (a0: number, a1: number) => { const [x0, y0] = pt(a0), [x1, y1] = pt(a1); return `M${x0.toFixed(1)},${y0.toFixed(1)} A${rx},${ry} 0 0 1 ${x1.toFixed(1)},${y1.toFixed(1)}`; };
   const seg = (n: number) => {
-    const a0 = 180 - (n - 1) * (span + gap), a1 = a0 - span, mid = (a0 + a1) / 2;
+    const s0 = (n - 1) * (segLen + gapPx), a0 = degAt(s0 + sw / 2), a1 = degAt(s0 + segLen - sw / 2), mid = degAt(s0 + segLen / 2);
     const [lx, ly] = pt(mid), [ox, oy] = pt(mid, 1 + (sw / 2 + 14) / ry);
     return `<g class="gseg" data-gauge="${n}" role="button" tabindex="0" aria-label="Energie ${n} eintragen, heute ${counts[n - 1]} Mal">
       <path class="gfill" d="${arc(a0, a1)}" fill="none" stroke="${E_ARC[n]}" stroke-width="${sw}" stroke-linecap="round"/>
-      <text x="${lx.toFixed(1)}" y="${(ly + 6).toFixed(1)}" text-anchor="middle" font-size="16" font-weight="600" fill="${E_INK[n]}">${n}</text>
+      <text x="${lx.toFixed(1)}" y="${(ly + 6).toFixed(1)}" text-anchor="middle" font-size="15" font-weight="600" fill="${E_INK[n]}">${n}</text>
       ${counts[n - 1] ? `<text x="${ox.toFixed(1)}" y="${(oy + 4).toFixed(1)}" text-anchor="middle" font-size="12" font-weight="600" fill="#5c666d">${counts[n - 1]}×</text>` : ''}
-      <path d="${arc(a0 + gap / 2, a1 - gap / 2)}" fill="none" stroke="transparent" stroke-width="${sw + 24}"/>
+      <path d="${arc(degAt(Math.max(0, s0 - gapPx / 2)), degAt(Math.min(total, s0 + segLen + gapPx / 2)))}" fill="none" stroke="transparent" stroke-width="${sw + 26}"/>
     </g>`;
   };
   const centre = current === null
