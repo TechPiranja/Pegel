@@ -5,7 +5,7 @@ import * as DB from './db';
 import type { CheckIn, DayEntry, Focus, HelpKey, Helped, Impulse, Settings, WeekEntry } from './db';
 import { CATS, SENS, PLAN, WHY, HELP, HELP_LABEL, IDEAS, DIS_WHAT, DIS_FEEL, MOODL, HELPED_LABEL, IMP_WHAT, IMP_BEFORE, IMP_HELP, CALM_ALT, impAlternatives } from './content';
 import * as St from './stats';
-import { esc, svg, face, steps, top, act, info, rad, scale, moodPick, reflBox, sw, nav, spacer } from './ui';
+import { eCls, esc, svg, face, steps, top, act, info, rad, scale, moodPick, reflBox, sw, nav, spacer } from './ui';
 import { energyLine, pointInfo } from './chart';
 import { downloadJSON, downloadCSV, readBackupFile } from './export';
 
@@ -42,6 +42,19 @@ const greet = () => {
 const lastEnergy = () => D.all.length ? D.all.reduce((a, b) => (a.ts > b.ts ? a : b)).energyAfter : 3;
 const isStandalone = () => matchMedia('(display-mode: standalone)').matches || (navigator as unknown as { standalone?: boolean }).standalone === true;
 
+/* Energie-Karte: letzte Energie in ihrer Stufenfarbe, dazu der Trend */
+function energyCard() {
+  if (!D.all.length) return '';
+  const last = D.all.reduce((a, b) => (a.ts > b.ts ? a : b));
+  const t = today(), tr = St.energyTrend(D.all);
+  const when = last.ts >= St.startOfDay() ? `heute ${St.hm(last.ts)}` : St.fmtDate(last.ts, { weekday: 'short', day: 'numeric', month: 'numeric' }) + ', ' + St.hm(last.ts);
+  return `<div class="ecard ${eCls(last.energyAfter)}" role="group" aria-label="Energie zuletzt ${last.energyAfter} von 5${tr ? ', Trend ' + tr.label : ''}">
+    <span class="big">${last.energyAfter}</span>
+    <span class="tx"><b>Energie zuletzt</b><small>${when}${t.length ? ' · Ø heute ' + St.num1(St.avgEnergy(t)) : ''}</small></span>
+    ${tr ? `<span class="tr">${svg(tr.icon)}${tr.label}</span>` : '<span class="tr" style="font-weight:500;max-width:84px;text-align:center">Trend ab 3 Einträgen</span>'}
+  </div>`;
+}
+
 /* ---------------- Ansichten ---------------- */
 const V: Record<string, () => string> = {
   /* Onboarding */
@@ -73,7 +86,8 @@ const V: Record<string, () => string> = {
     return `<div><p class="sub">${St.fmtDate(now())}</p><h1 class="h1" style="font-size:24px">${greet()}</h1></div>
     ${scale('energy', 'Wie viel Energie hast du gerade?', S.energy)}
     ${S.energyDirty ? `<button class="btn sec" data-esave>Energie ${S.energy} speichern</button>` : ''}
-    <div class="grp"><p class="lbl">Heute bisher</p><div class="row4">${[[String(t.length), 'Check-ins'], [String(reize), 'Reize'], [String(impsToday().length), 'Impulse'], [t.length ? St.num1(St.avgEnergy(t)) : '–', 'Energie Ø']].map(x => `<div class="flat"><b>${x[0]}</b><small>${x[1]}</small></div>`).join('')}</div></div>
+    ${energyCard()}
+    <div class="grp"><p class="lbl">Heute bisher</p><div class="row3">${[[String(t.length), 'Check-ins'], [String(reize), 'Reize'], [String(impsToday().length), 'Impulse']].map(x => `<div class="flat"><b>${x[0]}</b><small>${x[1]}</small></div>`).join('')}</div></div>
     <div class="grp"><p class="lbl">Was möchtest du tun?</p>
     ${fOver ? act('warm', 'focusDone', 'hourglass', 'Fokus ist vorbei', 'Kurz sagen, wie er lief') : ''}
     ${act('pri', 'c1', 'plus', 'Einchecken', 'Was ist gerade los?')}
@@ -171,7 +185,7 @@ const V: Record<string, () => string> = {
     const maxT = trig.length ? trig[0][1] : 1;
     const refl = St.reflections(cs, D.days, from);
     return `<h1 class="h1">Statistik</h1><div class="seg" role="tablist">${(['Heute', 'Woche', 'Monat', 'Jahr'] as St.Period[]).map(p => `<button data-per="${p}" class="${S.per === p ? 'on' : ''}" role="tab" aria-selected="${S.per === p}">${p}</button>`).join('')}</div>
-    <div class="row3">${[[String(cs.length), 'Check-ins'], [String(cs.filter(St.isSens).length), 'Reize'], [cs.length ? St.num1(St.avgEnergy(cs)) : '–', 'Energie Ø']].map(x => `<div class="white" style="padding:12px"><b style="font-size:21px;display:block">${x[0]}</b><small class="sub" style="font-size:12px">${x[1]}</small></div>`).join('')}</div>
+    <div class="row3">${[[String(cs.length), 'Check-ins'], [String(cs.filter(St.isSens).length), 'Reize'], [cs.length ? St.num1(St.avgEnergy(cs)) : '–', 'Energie Ø']].map((x, i) => `<div class="white ${i === 2 && cs.length ? 'etile ' + eCls(St.avgEnergy(cs)) : ''}" style="padding:12px"><b style="font-size:21px;display:block">${x[0]}</b><small class="sub" style="font-size:12px">${x[1]}</small></div>`).join('')}</div>
     ${cs.length ? '' : `<p class="empty">Noch keine Einträge in diesem Zeitraum. Je öfter du eincheckst, desto mehr Muster werden sichtbar.</p>`}
     ${energyLine(S.per, cs, D.imps)}
     <div class="white"><p class="lbl" style="margin-bottom:8px">Energie Ø je ${({ Heute: 'Tageszeit', Woche: 'Tag', Monat: 'Woche', Jahr: 'Monat' } as const)[S.per]}</p><div class="bars">${B.map(x => `<div><span class="${isNaN(x.value) ? 'none' : x.plan ? 'x' : ''}" style="height:${isNaN(x.value) ? 0 : x.value / 5 * 100}%"></span>${x.label}</div>`).join('')}</div><p class="sub" style="font-size:12px;margin-top:6px">Orange: mit Planänderung</p></div>

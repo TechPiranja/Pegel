@@ -78,3 +78,19 @@ export function impulseSummary(is: Impulse[]) {
   const topAlt = [...alts.entries()].sort((a, b) => b[1] - a[1])[0] ?? null;
   return { n: is.length, topBefore, window, topAlt };
 }
+
+// Trend der letzten Einträge (bis 6, aus den letzten 24 Stunden)
+export type Trend = { key: 'up' | 'down' | 'wave' | 'flat'; label: string; icon: string } | null;
+export function energyTrend(cs: CheckIn[], nowTs = Date.now()): Trend {
+  const xs = cs.filter(c => c.ts >= nowTs - DAY).sort((a, b) => a.ts - b.ts).slice(-6).map(c => c.energyAfter);
+  if (xs.length < 3) return null;
+  const n = xs.length, mx = (n - 1) / 2, my = avg(xs);
+  const slope = xs.reduce((s, y, i) => s + (i - mx) * (y - my), 0) / xs.reduce((s, _, i) => s + (i - mx) ** 2, 0);
+  const d = xs.slice(1).map((y, i) => Math.sign(y - xs[i])).filter(Boolean);
+  const turns = d.slice(1).filter((s, i) => s !== d[i]).length;
+  const range = Math.max(...xs) - Math.min(...xs);
+  if (turns >= 2 && range >= 2) return { key: 'wave', label: 'schwankt', icon: 'activity' };
+  if (slope >= 0.3) return { key: 'up', label: 'steigt', icon: 'trending-up' };
+  if (slope <= -0.3) return { key: 'down', label: 'sinkt', icon: 'trending-down' };
+  return { key: 'flat', label: 'bleibt gleich', icon: 'arrow-right' };
+}
