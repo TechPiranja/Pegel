@@ -1,5 +1,5 @@
 // Auswertungen – alles wird lokal aus den eigenen Einträgen berechnet.
-import type { CheckIn, HelpKey, DayEntry } from './db';
+import type { CheckIn, HelpKey, DayEntry, Impulse } from './db';
 import { SENS, PLAN, HELP_LABEL } from './content';
 
 export const DAY = 86400000;
@@ -63,4 +63,18 @@ export function busiestWeekday(cs: CheckIn[]) {
   if (!cs.length) return null;
   const c = new Array(7).fill(0); cs.forEach(x => c[new Date(x.ts).getDay()]++);
   return WD[c.indexOf(Math.max(...c))];
+}
+
+export function impulseSummary(is: Impulse[]) {
+  const before = new Map<string, number>();
+  is.forEach(i => i.before.filter(b => b !== 'Weiß nicht').forEach(b => before.set(b, (before.get(b) ?? 0) + 1)));
+  const topBefore = [...before.entries()].sort((a, b) => b[1] - a[1])[0] ?? null;
+  const hours = new Array(8).fill(0); // 3-Stunden-Fenster
+  is.forEach(i => hours[Math.floor(new Date(i.ts).getHours() / 3)]++);
+  const hmax = Math.max(...hours);
+  const window = is.length >= 3 && hmax >= 2 ? `${pad(hours.indexOf(hmax) * 3)}–${pad(hours.indexOf(hmax) * 3 + 3)} Uhr` : null;
+  const alts = new Map<string, number>();
+  is.forEach(i => i.alt && alts.set(i.alt, (alts.get(i.alt) ?? 0) + 1));
+  const topAlt = [...alts.entries()].sort((a, b) => b[1] - a[1])[0] ?? null;
+  return { n: is.length, topBefore, window, topAlt };
 }

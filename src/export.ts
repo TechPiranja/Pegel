@@ -1,5 +1,5 @@
 // Export als Datei. Auf dem Handy über das Teilen-Menü, sonst als Download.
-import type { Backup, CheckIn } from './db';
+import type { Backup, CheckIn, Impulse } from './db';
 import { validateBackup } from './db';
 import { HELP_LABEL, HELPED_LABEL } from './content';
 import { dayKey, hm } from './stats';
@@ -27,14 +27,16 @@ const cell = (v: unknown) => {
   if (/^[=+\-@\t\r]/.test(s)) s = "'" + s;
   return /[;"\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
 };
-export async function downloadCSV(cs: CheckIn[]) {
-  const head = ['Datum', 'Uhrzeit', 'Art', 'Was war los', 'Warum', 'Wann', 'Hilfe', 'Hat geholfen', 'Energie vorher', 'Energie nachher', 'Reflexion'];
-  const rows = cs.sort((a, b) => a.ts - b.ts).map(c => [
+export async function downloadCSV(cs: CheckIn[], is: Impulse[] = []) {
+  const head = ['Datum', 'Uhrzeit', 'Art', 'Was war los', 'Warum / davor', 'Wann', 'Hilfe / stattdessen', 'Hat geholfen', 'Energie vorher', 'Energie nachher', 'Reflexion'];
+  const rows = [...cs.map(c => ({ ts: c.ts, c })), ...is.map(i => ({ ts: i.ts, i }))].sort((a, b) => a.ts - b.ts).map(x => 'i' in x ? [
+    dayKey(x.ts), hm(x.ts), 'Impuls', x.i.what.join(', '), x.i.before.join(', '), '', x.i.alt ?? '', '', '', '', ''
+  ] : (c => [
     dayKey(c.ts), hm(c.ts), c.kind === 'energy' ? 'Nur Energie' : 'Check-in', c.triggers.join(', '), c.why, c.when === 'today' ? 'heute' : c.when === 'later' ? 'später' : '',
     c.help ? HELP_LABEL[c.help] : '', c.helped ? HELPED_LABEL[c.helped] : '', c.energyBefore, c.energyAfter, c.refl
-  ]);
+  ])(x.c));
   const text = '﻿' + [head, ...rows].map(r => r.map(cell).join(';')).join('\r\n');
-  await deliver(`pegel-checkins-${dayKey(Date.now())}.csv`, 'text/csv', text);
+  await deliver(`pegel-eintraege-${dayKey(Date.now())}.csv`, 'text/csv', text);
 }
 
 export async function readBackupFile(f: File): Promise<Backup> {

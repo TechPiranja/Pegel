@@ -1,8 +1,8 @@
 // Pegel – MVP als Web-App. Ablauf und Gestaltung nach Prototyp v0.5.
 import './style.css';
 import * as DB from './db';
-import type { CheckIn, DayEntry, Focus, HelpKey, Helped, Settings, WeekEntry } from './db';
-import { CATS, SENS, PLAN, WHY, HELP, HELP_LABEL, IDEAS, DIS_WHAT, DIS_FEEL, MOODL, HELPED_LABEL } from './content';
+import type { CheckIn, DayEntry, Focus, HelpKey, Helped, Impulse, Settings, WeekEntry } from './db';
+import { CATS, SENS, PLAN, WHY, HELP, HELP_LABEL, IDEAS, DIS_WHAT, DIS_FEEL, MOODL, HELPED_LABEL, IMP_WHAT, IMP_BEFORE, IMP_HELP, CALM_ALT, impAlternatives } from './content';
 import * as St from './stats';
 import { esc, svg, face, steps, top, act, info, rad, scale, moodPick, reflBox, sw, nav, spacer } from './ui';
 import { downloadJSON, downloadCSV, readBackupFile } from './export';
@@ -19,16 +19,18 @@ const S = {
   dis: new Set<string>(), fl: '2', frating: '',
   dayHard: 0, dayMood: 0, dayRefl: '',
   wi: 0, weekMood: 0, weekRefl: '',
+  impWhat: new Set<string>(), impBefore: new Set<string>(), impId: 0, impI: 0, impAlt: '',
   toast: '', pendingImport: null as DB.Backup | null, importErr: ''
 };
 // Daten-Zwischenspeicher, wird bei jedem Seitenwechsel frisch aus der Datenbank geladen
-const D = { all: [] as CheckIn[], days: [] as DayEntry[], weeks: [] as WeekEntry[], focus: null as Focus | null, focusToday: 0 };
+const D = { all: [] as CheckIn[], days: [] as DayEntry[], weeks: [] as WeekEntry[], focus: null as Focus | null, focusToday: 0, imps: [] as Impulse[] };
 
 const app = document.getElementById('app')!;
 const DARK = ['calm'];
 const NAVV = ['home', 'stats', 'review', 'settings'];
 const now = () => Date.now();
 const today = () => D.all.filter(c => c.ts >= St.startOfDay());
+const impsToday = () => D.imps.filter(i => i.ts >= St.startOfDay());
 const greet = () => {
   const h = new Date().getHours();
   const g = h < 11 ? 'Guten Morgen' : h < 18 ? 'Guten Tag' : 'Guten Abend';
@@ -69,10 +71,11 @@ const V: Record<string, () => string> = {
     return `<div><p class="sub">${St.fmtDate(now())}</p><h1 class="h1" style="font-size:24px">${greet()}</h1></div>
     ${scale('energy', 'Wie viel Energie hast du gerade?', S.energy)}
     ${S.energyDirty ? `<button class="btn sec" data-esave>Energie ${S.energy} speichern</button>` : ''}
-    <div class="grp"><p class="lbl">Heute bisher</p><div class="row3">${[[String(t.length), 'Check-ins'], [String(reize), 'Reize'], [t.length ? St.num1(St.avgEnergy(t)) : '–', 'Energie Ø']].map(x => `<div class="flat"><b>${x[0]}</b><small>${x[1]}</small></div>`).join('')}</div></div>
+    <div class="grp"><p class="lbl">Heute bisher</p><div class="row4">${[[String(t.length), 'Check-ins'], [String(reize), 'Reize'], [String(impsToday().length), 'Impulse'], [t.length ? St.num1(St.avgEnergy(t)) : '–', 'Energie Ø']].map(x => `<div class="flat"><b>${x[0]}</b><small>${x[1]}</small></div>`).join('')}</div></div>
     <div class="grp"><p class="lbl">Was möchtest du tun?</p>
     ${fOver ? act('warm', 'focusDone', 'hourglass', 'Fokus ist vorbei', 'Kurz sagen, wie er lief') : ''}
     ${act('pri', 'c1', 'plus', 'Einchecken', 'Was ist gerade los?')}
+    ${act('', 'imp1', 'smartphone', 'Impuls notieren', 'Flüchten wollen, zum Handy greifen')}
     <div class="mini"><button data-go="${f ? (fOver ? 'focusDone' : 'focusOn') : 'focus'}">${svg('hourglass')}${f ? 'Fokus läuft' : 'Fokus'}${svg('chevron-right')}</button><button class="calm" data-go="calmH">${svg('moon')}Zu viel${svg('chevron-right')}</button></div></div>
     ${isStandalone() ? '' : `<button class="btn txt" data-go="install" style="font-size:15px;font-weight:500">${svg('download')}Auf den Home-Bildschirm legen</button>`}`;
   },
@@ -116,6 +119,26 @@ const V: Record<string, () => string> = {
     ${spacer}<button class="btn pri" data-save ${(!en && !S.helped) || !S.after ? 'disabled' : ''}>Speichern</button>`;
   },
 
+  /* Impulse */
+  imp1: () => `${top('home', 'Abbrechen')}<h1 class="h1">Was wolltest du gerade tun?</h1><p class="sub">Tippe an, was passt. Das ist kein Fehler, nur eine Notiz für dich.</p>
+    <div class="tiles">${IMP_WHAT.map(x => `<button class="tile ${S.impWhat.has(x[0]) ? 'on' : ''}" data-iw="${esc(x[0])}" aria-pressed="${S.impWhat.has(x[0])}">${svg(x[1])}${x[0]}</button>`).join('')}</div>
+    <div class="grp"><p class="lbl">Was war davor? (wenn du magst)</p><div class="chips">${IMP_BEFORE.map(x => `<button class="chip ${S.impBefore.has(x) ? 'on' : ''}" data-ib="${esc(x)}" aria-pressed="${S.impBefore.has(x)}">${x}</button>`).join('')}</div></div>
+    ${spacer}<div class="grp"><button class="btn pri" data-impsave="help" ${S.impWhat.size ? '' : 'disabled'}>Notieren und kurz innehalten</button><button class="btn sec" data-impsave="only" ${S.impWhat.size ? '' : 'disabled'}>Nur notieren</button></div>`,
+  impHelp: () => {
+    const n = IMP_HELP.length, last = S.impI >= n - 1;
+    return `${top('home', 'Schließen', `${S.impI + 1} von ${n + 1}`)}${steps(S.impI + 1, n + 1)}<h1 class="h1">Den Impuls aushalten</h1>
+    ${info('Schritt ' + (S.impI + 1) + ' von ' + n, IMP_HELP[S.impI])}
+    ${!last ? `<div class="grp"><p class="lbl">Danach kommt</p>${IMP_HELP.slice(S.impI + 1).map((t, k) => `<p class="sub" style="margin:0">${S.impI + k + 2} · ${t}</p>`).join('')}</div>` : ''}
+    ${spacer}<button class="btn pri" data-impnext>${last ? 'Weiter' : 'Nächster Schritt'}</button>`;
+  },
+  impAlt: () => {
+    const alts = impAlternatives([...S.impBefore]);
+    return `${top('impHelp', 'Zurück', `${IMP_HELP.length + 1} von ${IMP_HELP.length + 1}`)}${steps(4, 4)}<h1 class="h1">Was machst du stattdessen?</h1><p class="sub">Wähle eine kleine Sache. Sie muss nicht perfekt sein.</p>
+    <div class="grp">${alts.map(a => rad('impAlt', a, a, S.impAlt === a)).join('')}</div>
+    ${info('Gut zu wissen', 'Ein Impuls ist kein Fehler.', 'Er zeigt dir, dass gerade etwas zu viel oder zu wenig ist. In der Statistik siehst du mit der Zeit, wann er oft kommt.')}
+    ${spacer}<button class="btn pri" data-impdone>${S.impAlt === CALM_ALT ? 'Ruhe-Ansicht öffnen' : 'Fertig'}</button><button class="btn txt" data-go="home">Überspringen</button>`;
+  },
+
   /* Fokus */
   focus: () => `${top('home', 'Heute')}<h1 class="h1">Fokus starten</h1><p class="sub">Eine Zeit nur für eine Sache. In der App-Version kommen währenddessen keine Erinnerungen.</p>
     <div class="grp"><p class="lbl">Wie lange?</p>${rad('fl', '1', '1 Stunde', S.fl === '1')}${rad('fl', '2', '2 Stunden', S.fl === '2')}${rad('fl', '3', '3 Stunden', S.fl === '3')}</div>
@@ -152,19 +175,32 @@ const V: Record<string, () => string> = {
     <div class="white" style="display:flex;flex-direction:column;gap:8px"><p class="lbl">Was hilft dir</p>${rates.length ? rates.map(x => `<div class="hb"><span>${x.label}</span><span class="t"><i style="width:${x.pct}%"></i></span><b>${x.pct} %</b></div>`).join('') : '<p class="empty">Noch keine Hilfen bewertet.</p>'}</div>
     <div class="white" style="display:flex;flex-direction:column;gap:8px"><p class="lbl">Häufigste Auslöser</p>${trig.length ? trig.map(x => `<div class="hb"><span>${esc(x[0])}</span><span class="t"><i class="o" style="width:${x[1] / maxT * 100}%"></i></span><b>${x[1]}×</b></div>`).join('') : '<p class="empty">Noch keine Auslöser.</p>'}</div>
     <div class="white"><p class="lbl" style="margin-bottom:4px">Deine Reflexionen</p>${refl.length ? refl.map(r => `<div class="refl">${face(r.face, 30)}<div><small>${St.fmtDate(r.ts, { weekday: 'short' })}, ${r.day ? 'Tag' : St.hm(r.ts)}</small><p>${esc(r.text)}</p></div></div>`).join('') : '<p class="empty">Noch keine Reflexionen.</p>'}</div>
+    ${(() => {
+      const is = D.imps.filter(i => i.ts >= from), x = St.impulseSummary(is);
+      return `<div class="white" style="display:flex;flex-direction:column;gap:6px"><p class="lbl">Impulse: flüchten wollen</p>${x.n ? `<b style="font-size:21px">${x.n}×</b>
+      ${x.topBefore ? `<p class="sub" style="margin:0">Meist davor: ${esc(x.topBefore[0])} (${x.topBefore[1]}×)</p>` : ''}
+      ${x.window ? `<p class="sub" style="margin:0">Oft zwischen ${x.window}</p>` : ''}
+      ${x.topAlt ? `<p class="sub" style="margin:0">Am häufigsten gewählt: ${esc(x.topAlt[0])}</p>` : ''}` : '<p class="empty">Noch keine Impulse notiert.</p>'}</div>`;
+    })()}
     ${act('', 'wk', 'sparkles', 'Wochenrückblick ansehen', 'Deine letzten 7 Tage in fünf Karten')}`;
   },
 
   /* Rückblick / Tagesabschluss */
   review: () => {
     const t = today().sort((a, b) => a.ts - b.ts);
+    const ti = impsToday();
+    type Row = { ts: number; html: string };
+    const rows: Row[] = [
+      ...t.map(c => ({ ts: c.ts, html: `<div class="ev"><span class="tm">${St.hm(c.ts)}</span><span class="d"><b>${c.kind === 'energy' ? 'Energie notiert' : esc(c.triggers.join(', '))}</b><small>${c.help ? 'Hilfe: ' + HELP_LABEL[c.help] : 'Energie ' + c.energyAfter + ' von 5'}</small></span>${c.helped ? `<span class="tg ${c.helped === 'ja' ? 'y' : c.helped === 'nein' ? 'n' : 'm'}">${HELPED_LABEL[c.helped]}</span>` : ''}</div>` })),
+      ...ti.map(i => ({ ts: i.ts, html: `<div class="ev"><span class="tm">${St.hm(i.ts)}</span><span class="d"><b>Impuls: ${esc(i.what.join(', '))}</b><small>${i.alt ? 'Stattdessen: ' + esc(i.alt) : i.before.length ? 'Davor: ' + esc(i.before.join(', ')) : 'Notiert'}</small></span><span class="tg m">Impuls</span></div>` }))
+    ].sort((a, b) => a.ts - b.ts);
     const flows = t.filter(c => c.kind === 'flow');
     const good = flows.filter(c => c.helped === 'ja' || c.helped === 'bisschen').length;
     const dayDone = D.days.find(d => d.date === St.dayKey(now()));
     const planHelp = St.helpRates(D.all.filter(St.isPlan))[0];
     return `<div><p class="sub">${St.fmtDate(now())}</p><h1 class="h1">Dein Tag</h1></div>
-    <div class="row3">${[[String(t.filter(St.isSens).length), 'Reize'], [flows.length ? `${good} von ${flows.length}` : '–', 'hat geholfen'], [String(D.focusToday), 'Fokus']].map(x => `<div class="white" style="padding:12px"><b style="font-size:19px;display:block">${x[0]}</b><small class="sub" style="font-size:12px">${x[1]}</small></div>`).join('')}</div>
-    <div class="white"><p class="lbl">So bist du damit umgegangen</p>${t.length ? t.map(c => `<div class="ev"><span class="tm">${St.hm(c.ts)}</span><span class="d"><b>${c.kind === 'energy' ? 'Energie notiert' : esc(c.triggers.join(', '))}</b><small>${c.help ? 'Hilfe: ' + HELP_LABEL[c.help] : 'Energie ' + c.energyAfter + ' von 5'}</small></span>${c.helped ? `<span class="tg ${c.helped === 'ja' ? 'y' : c.helped === 'nein' ? 'n' : 'm'}">${HELPED_LABEL[c.helped]}</span>` : ''}</div>`).join('') : '<p class="empty" style="margin-top:6px">Heute noch keine Einträge.</p>'}</div>
+    <div class="row3">${[[String(t.filter(St.isSens).length), 'Reize'], [flows.length ? `${good} von ${flows.length}` : '–', 'hat geholfen'], [String(ti.length), 'Impulse']].map(x => `<div class="white" style="padding:12px"><b style="font-size:19px;display:block">${x[0]}</b><small class="sub" style="font-size:12px">${x[1]}</small></div>`).join('')}</div>
+    <div class="white"><p class="lbl">So bist du damit umgegangen</p>${rows.length ? rows.map(r => r.html).join('') : '<p class="empty" style="margin-top:6px">Heute noch keine Einträge.</p>'}</div>
     ${planHelp && planHelp.n >= 3 ? info('Eine Beobachtung', `Nach Planänderungen hilft dir „${planHelp.label}“ in ${planHelp.pct} % der Fälle.`) : ''}
     <div class="grp"><p class="lbl">Abschließen und zurückschauen</p>${act('pri', 'ev1', 'sun', dayDone ? 'Tagesabschluss ändern' : 'Tag abschließen', dayDone ? 'Schon gespeichert, du kannst ihn anpassen' : 'Zwei Fragen und kurz reflektieren')}${act('', 'wk', 'sparkles', 'Dein Wochenrückblick', 'Deine letzten 7 Tage in fünf Karten')}</div>`;
   },
@@ -200,7 +236,7 @@ const V: Record<string, () => string> = {
     const range = `${St.fmtDate(from, { day: 'numeric', month: 'long' })} bis ${St.fmtDate(end, { day: 'numeric', month: 'long' })}`;
     const st = [
       `<span class="k">${range}</span><span class="big">Deine Woche</span>${face(4, 96, 'rgba(255,255,255,.18)', '#fff')}<span class="k">Tippe, um weiterzugehen</span>`,
-      `<span class="k">Du hast eingecheckt</span><span class="big">${cs.length} Mal</span>${wd ? `<span class="mid">Am häufigsten am ${wd}.</span>` : ''}<span class="k">${prev.length ? `In den 7 Tagen davor: ${prev.length} Mal.` : 'Jeder Eintrag zählt.'}</span>`,
+      `<span class="k">Du hast eingecheckt</span><span class="big">${cs.length} Mal</span>${wd ? `<span class="mid">Am häufigsten am ${wd}.</span>` : ''}<span class="k">${prev.length ? `In den 7 Tagen davor: ${prev.length} Mal.` : 'Jeder Eintrag zählt.'}</span>${(() => { const n = D.imps.filter(i => i.ts >= from).length; return n ? `<span class="k">Dazu ${n} Impuls${n === 1 ? '' : 'e'} bemerkt.</span>` : ''; })()}`,
       best ? `<span class="k">Am besten geholfen hat dir</span><span class="big">${best.label}</span><span class="mid">in ${best.pct} % der Fälle</span>` : `<span class="k">Was dir hilft</span><span class="mid">Diese Woche hast du noch keine Hilfe bewertet. Das kommt mit der Zeit.</span>`,
       m ? `<span class="k">Ein guter Moment</span><span class="mid">„${esc(m.text)}“</span><span class="k">${St.fmtDate(m.ts, { weekday: 'long' })}${m.day ? '' : ', ' + St.hm(m.ts)}</span>${face(m.face, 64, 'rgba(255,255,255,.18)', '#fff')}` : `<span class="k">Ein guter Moment</span><span class="mid">Diese Woche gibt es noch keine Reflexion. Beim nächsten Check-in kannst du kurz eine schreiben.</span>`,
       null][S.wi];
@@ -247,7 +283,7 @@ const V: Record<string, () => string> = {
   imp: () => {
     const b = S.pendingImport!;
     return `${top('settings', 'Abbrechen')}<h1 class="h1">Sicherung laden?</h1>
-    <div class="white"><p class="lbl">In der Datei</p><p style="margin:6px 0 0">${b.checkins.length} Check-ins, ${b.days.length} Tage, ${b.weeks.length} Wochen<br><small class="sub">gespeichert am ${St.fmtDate(Date.parse(b.exportedAt) || 0, { day: 'numeric', month: 'long', year: 'numeric' })}</small></p></div>
+    <div class="white"><p class="lbl">In der Datei</p><p style="margin:6px 0 0">${b.checkins.length} Check-ins, ${(b.impulses ?? []).length} Impulse, ${b.days.length} Tage, ${b.weeks.length} Wochen<br><small class="sub">gespeichert am ${St.fmtDate(Date.parse(b.exportedAt) || 0, { day: 'numeric', month: 'long', year: 'numeric' })}</small></p></div>
     ${info('Achtung', 'Die Daten auf diesem Gerät werden durch die Sicherung ersetzt.')}
     ${spacer}<button class="btn pri" data-impok>Sicherung laden</button>`;
   }
@@ -293,7 +329,7 @@ function render() {
 }
 
 async function load() {
-  [D.all, D.days, D.weeks, D.focus] = await Promise.all([DB.allCheckIns(), DB.allDays(), DB.allWeeks(), DB.activeFocus().then(f => f ?? null)]);
+  [D.all, D.days, D.weeks, D.focus, D.imps] = await Promise.all([DB.allCheckIns(), DB.allDays(), DB.allWeeks(), DB.activeFocus().then(f => f ?? null), DB.allImpulses()]);
   D.focusToday = (await DB.focusSince(St.startOfDay())).length;
 }
 
@@ -306,6 +342,7 @@ async function go(v: string, toast = '') {
     S.dayHard = d?.hard ?? 0; S.dayMood = d?.mood ?? 0; S.dayRefl = d?.refl ?? '';
   }
   if (v === 'focusDone') S.frating = '';
+  if (v === 'imp1' && !S.v.startsWith('imp')) { S.impWhat = new Set(); S.impBefore = new Set(); S.impAlt = ''; S.impI = 0; S.impId = 0; }
   if (v !== 'settings') S.importErr = '';
   await load();
   if (v === 'home' && !S.energyDirty) S.energy = 0;
@@ -330,6 +367,20 @@ app.addEventListener('click', async e => {
     else if (d.sc === 'dayMood') S.dayMood = n;
     else if (d.sc === 'weekMood') S.weekMood = n;
   }
+  else if (d.iw) { S.impWhat.has(d.iw) ? S.impWhat.delete(d.iw) : S.impWhat.add(d.iw); }
+  else if (d.ib) { S.impBefore.has(d.ib) ? S.impBefore.delete(d.ib) : S.impBefore.add(d.ib); }
+  else if (d.impsave) {
+    S.impId = Number(await DB.addImpulse({ ts: now(), what: [...S.impWhat], before: [...S.impBefore] }));
+    if (d.impsave === 'only') { await load(); await go('home', `Notiert. Heute dein ${impsToday().length}. Impuls.`); return; }
+    S.impI = 0; S.impAlt = ''; await go('impHelp'); return;
+  }
+  else if ('impnext' in d) { if (S.impI < IMP_HELP.length - 1) S.impI++; else { await go('impAlt'); return; } }
+  else if ('impdone' in d) {
+    const i = (await DB.allImpulses()).find(x => x.id === S.impId);
+    if (i && S.impAlt) { i.alt = S.impAlt; await DB.putImpulse(i); }
+    if (S.impAlt === CALM_ALT) { await go('calmH'); return; }
+    await go('home', 'Gespeichert. Du hast den Impuls bemerkt.'); return;
+  }
   else if (d.t) { S.sel.has(d.t) ? S.sel.delete(d.t) : S.sel.add(d.t); }
   else if (d.r) {
     const k = d.r, val = d.val!;
@@ -340,6 +391,7 @@ app.addEventListener('click', async e => {
     else if (k === 'helped') S.helped = val as Helped;
     else if (k === 'fl') S.fl = val;
     else if (k === 'frating') S.frating = val;
+    else if (k === 'impAlt') S.impAlt = val;
   }
   else if ('onbdone' in d) { S.set.onboarded = true; await saveSet(); navigator.storage?.persist?.().catch(() => { }); await go('home'); return; }
   else if ('esave' in d) {
@@ -399,7 +451,7 @@ app.addEventListener('click', async e => {
   }
   else if ('remcycle' in d) { S.set.rem = ({ '2': '4', '4': '0', '0': '2' } as const)[S.set.rem]; await saveSet(); }
   else if ('expjson' in d) { await downloadJSON(await DB.exportAll()); return; }
-  else if ('expcsv' in d) { await downloadCSV(await DB.allCheckIns()); return; }
+  else if ('expcsv' in d) { await downloadCSV(await DB.allCheckIns(), await DB.allImpulses()); return; }
   else if ('imp' in d) { (document.getElementById('impfile') as HTMLInputElement).click(); return; }
   else if ('impok' in d) {
     await DB.importAll(S.pendingImport!); S.pendingImport = null;

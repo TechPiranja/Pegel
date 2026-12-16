@@ -17,6 +17,14 @@ export interface CheckIn {
   energyAfter: number;        // 1–5
   refl?: string;              // max. 400 Zeichen
 }
+// Impuls: flüchten wollen, zum Handy greifen – unabhängig von der Energie
+export interface Impulse {
+  id?: number;
+  ts: number;
+  what: string[];             // was wolltest du tun?
+  before: string[];           // was war davor? (optional)
+  alt?: string;               // gewählte Alternative
+}
 export interface DayEntry { date: string; ts: number; hard: number; mood: number; refl: string }
 export interface WeekEntry { weekStart: string; ts: number; mood: number; refl: string }
 export interface Focus {
@@ -46,13 +54,15 @@ interface PegelDB extends DBSchema {
   days: { key: string; value: DayEntry };
   weeks: { key: string; value: WeekEntry };
   focus: { key: number; value: Focus; indexes: { start: number } };
+  impulses: { key: number; value: Impulse; indexes: { ts: number } };
   kv: { key: string; value: unknown };
 }
 
 let dbp: Promise<IDBPDatabase<PegelDB>> | null = null;
 export function db() {
-  dbp ??= openDB<PegelDB>('pegel', 1, {
-    upgrade(d) {
+  dbp ??= openDB<PegelDB>('pegel', 2, {
+    upgrade(d, oldVersion) {
+      if (oldVersion < 1) {
       const c = d.createObjectStore('checkins', { keyPath: 'id', autoIncrement: true });
       c.createIndex('ts', 'ts');
       d.createObjectStore('days', { keyPath: 'date' });
@@ -60,6 +70,11 @@ export function db() {
       const f = d.createObjectStore('focus', { keyPath: 'id', autoIncrement: true });
       f.createIndex('start', 'start');
       d.createObjectStore('kv');
+      }
+      if (oldVersion < 2) {
+        const i = d.createObjectStore('impulses', { keyPath: 'id', autoIncrement: true });
+        i.createIndex('ts', 'ts');
+      }
     }
   });
   return dbp;
@@ -92,10 +107,14 @@ export async function focusSince(from: number) {
   return (await db()).getAllFromIndex('focus', 'start', IDBKeyRange.lowerBound(from));
 }
 
+export async function addImpulse(i: Impulse) { return (await db()).add('impulses', i); }
+export async function putImpulse(i: Impulse) { return (await db()).put('impulses', i); }
+export async function allImpulses() { return (await db()).getAll('impulses'); }
+
 /* ---------- Export / Import / Löschen ---------- */
 export interface Backup {
   app: 'pegel'; version: 1; exportedAt: string;
-  settings: Settings; checkins: CheckIn[]; days: DayEntry[]; weeks: WeekEntry[]; focus: Focus[];
+  settings: Settings; checkins: CheckIn[]; days: DayEntry[]; weeks: WeekEntry[]; focus: Focus[]; impulses?: Impulse[];
 }
 export async function exportAll(): Promise<Backup> {
   const d = await db();
@@ -103,7 +122,8 @@ export async function exportAll(): Promise<Backup> {
     app: 'pegel', version: 1, exportedAt: new Date().toISOString(),
     settings: await loadSettings(),
     checkins: await d.getAll('checkins'), days: await d.getAll('days'),
-    weeks: await d.getAll('weeks'), focus: await d.getAll('focus')
+    weeks: await d.getAll('weeks'), focus: await d.getAll('focus'),
+    impulses: await d.getAll('impulses')
   };
 }
 
@@ -133,13 +153,21 @@ export function validateBackup(x: unknown): Backup {
     const f = f0 as Record<string, unknown>;
     if (!num(f.start, 0, 1e14) || !num(f.plannedEnd, 0, 1e14) || !Array.isArray(f.distractions)) fail('Ein Fokus in der Datei ist fehlerhaft.');
   });
+  if (b.impulses !== undefined) {
+    if (!Array.isArray(b.impulses)) fail('Die Datei ist unvollständig.');
+    (b.impulses as unknown[]).forEach(i0 => {
+      const i = i0 as Record<string, unknown>;
+      if (!num(i.ts, 0, 1e14) || !strArr(i.what) || !strArr(i.before) || (i.alt !== undefined && !str(i.alt, 100))) fail('Ein Impuls in der Datei ist fehlerhaft.');
+    });
+  }
   return b as unknown as Backup;
 }
 
 export async function importAll(b: Backup) {
   const d = await db();
-  const tx = d.transaction(['checkins', 'days', 'weeks', 'focus', 'kv'], 'readwrite');
-  await Promise.all([tx.objectStore('checkins').clear(), tx.objectStore('days').clear(), tx.objectStore('weeks').clear(), tx.objectStore('focus').clear()]);
+  const tx = d.transaction(['checkins', 'days', 'weeks', 'focus', 'impulses', 'kv'], 'readwrite');
+  await Promise.all([tx.objectStore('checkins').clear(), tx.objectStore('days').clear(), tx.objectStore('weeks').clear(), tx.objectStore('focus').clear(), tx.objectStore('impulses').clear()]);
+  for (const x of b.impulses ?? []) await tx.objectStore('impulses').put(x);
   for (const c of b.checkins) await tx.objectStore('checkins').put(c);
   for (const x of b.days) await tx.objectStore('days').put(x);
   for (const x of b.weeks) await tx.objectStore('weeks').put(x);
@@ -150,7 +178,7 @@ export async function importAll(b: Backup) {
 
 export async function deleteAll() {
   const d = await db();
-  const tx = d.transaction(['checkins', 'days', 'weeks', 'focus', 'kv'], 'readwrite');
-  await Promise.all(['checkins', 'days', 'weeks', 'focus', 'kv'].map(s => tx.objectStore(s as 'kv').clear()));
+  const tx = d.transaction(['checkins', 'days', 'weeks', 'focus', 'impulses', 'kv'], 'readwrite');
+  await Promise.all(['checkins', 'days', 'weeks', 'focus', 'impulses', 'kv'].map(s => tx.objectStore(s as 'kv').clear()));
   await tx.done;
 }

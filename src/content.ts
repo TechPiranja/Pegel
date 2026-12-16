@@ -31,3 +31,30 @@ export const DIS_WHAT = ['Nachricht', 'Geräusch', 'Person', 'Eigene Gedanken', 
 export const DIS_FEEL = ['Okay', 'Genervt', 'Raus aus dem Flow', 'Unruhig'];
 export const MOODL = ['', 'sehr unglücklich', 'eher unglücklich', 'gemischt', 'eher glücklich', 'glücklich'];
 export const HELPED_LABEL = { ja: 'geholfen', bisschen: 'ein bisschen', nein: 'nicht geholfen' } as const;
+
+/* Impulse: flüchten wollen, zum Handy greifen */
+export const IMP_WHAT: [string, string][] = [['Social Media öffnen', 'at-sign'], ['Zum Handy greifen', 'smartphone'], ['Wegdriften, abschalten', 'cloud-fog'], ['Etwas anderes', 'shuffle']];
+export const IMP_BEFORE = ['Überforderung', 'Langeweile', 'Warten', 'Unangenehme Aufgabe', 'Schweres Gefühl', 'Müde', 'Weiß nicht'];
+// Kurze Schritte, um den Impuls auszuhalten (angelehnt an „Urge Surfing“)
+export const IMP_HELP = [
+  'Gut bemerkt. Den Impuls zu erkennen ist der wichtigste Schritt.',
+  'Leg das Handy kurz weg oder dreh es um. Atme dreimal langsam aus.',
+  'Der Drang ist wie eine Welle. Er wird stärker und ebbt nach ein paar Minuten wieder ab. Du musst nichts tun.'
+];
+export const CALM_ALT = 'Ruhe-Ansicht öffnen';
+// Alternativen passend zu „Was war davor?“
+export const IMP_ALT: Record<string, string[]> = {
+  'Überforderung': ['Reize runter: Kopfhörer auf oder Licht dimmen', 'Kurz in einen ruhigen Raum gehen', CALM_ALT],
+  'Langeweile': ['Fünf Dinge anschauen, die du gerade siehst', 'Kurz aufstehen und strecken', 'Etwas trinken'],
+  'Warten': ['Fünf Dinge anschauen, die du gerade siehst', 'Füße fest auf den Boden drücken, Schultern locker', 'Etwas trinken'],
+  'Unangenehme Aufgabe': ['Nur zwei Minuten mit dem ersten kleinen Schritt', 'Aufschreiben, was genau daran schwer ist', 'Eine kurze Pause mit Absicht, dann zurück'],
+  'Schweres Gefühl': ['Hand auf Brust oder Bauch, das Gefühl leise benennen', 'Etwas Festes oder Kaltes in die Hand nehmen', CALM_ALT],
+  'Müde': ['Augen zu, eine Minute nichts tun', 'Etwas trinken', 'Kurz ans Fenster oder an die frische Luft'],
+  '': ['Fünf Dinge anschauen, die du gerade siehst', 'Kurz aufstehen und strecken', CALM_ALT]
+};
+export function impAlternatives(before: string[]) {
+  const keys = before.filter(b => IMP_ALT[b]);
+  const all = (keys.length ? keys : ['']).flatMap(k => IMP_ALT[k]);
+  const uniq = [...new Set(all)].filter(x => x !== CALM_ALT).slice(0, 3);
+  return [...uniq, CALM_ALT];
+}

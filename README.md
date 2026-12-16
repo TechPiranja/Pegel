@@ -48,6 +48,7 @@ Jeder Push auf `main` baut die App und stellt sie über GitHub Pages bereit (`.g
 - **Wochenrückblick** zeigt die letzten 7 Tage, nicht die Kalenderwoche.
 - **Energie auf der Startseite** wird erst nach „Energie speichern“ gespeichert, damit ein versehentliches Tippen nichts einträgt.
 - **Sicherungsdatei** ist nicht verschlüsselt.
+- **Impulse** (flüchten wollen, zum Handy greifen) werden getrennt von Check-ins gespeichert und beeinflussen die Energie-Statistik nicht. Die Hilfe danach ist an „Urge Surfing“ angelehnt, die Alternativen richten sich nach „Was war davor?“.
 - **Dunkelmodus** gibt es nur in der Ruhe-Ansicht, wie im Prototyp.
 
 Icons: Lucide (ISC). Schrift: Atkinson Hyperlegible Next (SIL OFL). Keine medizinische Anwendung.
