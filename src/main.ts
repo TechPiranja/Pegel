@@ -5,6 +5,7 @@ import type { CheckIn, DayEntry, Focus, HelpKey, Helped, Impulse, Settings, Week
 import { CATS, SENS, PLAN, WHY, HELP, HELP_LABEL, IDEAS, DIS_WHAT, DIS_FEEL, MOODL, HELPED_LABEL, IMP_WHAT, IMP_BEFORE, IMP_HELP, CALM_ALT, impAlternatives } from './content';
 import * as St from './stats';
 import { esc, svg, face, steps, top, act, info, rad, scale, moodPick, reflBox, sw, nav, spacer } from './ui';
+import { energyLine, pointInfo } from './chart';
 import { downloadJSON, downloadCSV, readBackupFile } from './export';
 
 /* ---------------- Zustand ---------------- */
@@ -171,7 +172,8 @@ const V: Record<string, () => string> = {
     return `<h1 class="h1">Statistik</h1><div class="seg" role="tablist">${(['Heute', 'Woche', 'Monat', 'Jahr'] as St.Period[]).map(p => `<button data-per="${p}" class="${S.per === p ? 'on' : ''}" role="tab" aria-selected="${S.per === p}">${p}</button>`).join('')}</div>
     <div class="row3">${[[String(cs.length), 'Check-ins'], [String(cs.filter(St.isSens).length), 'Reize'], [cs.length ? St.num1(St.avgEnergy(cs)) : '–', 'Energie Ø']].map(x => `<div class="white" style="padding:12px"><b style="font-size:21px;display:block">${x[0]}</b><small class="sub" style="font-size:12px">${x[1]}</small></div>`).join('')}</div>
     ${cs.length ? '' : `<p class="empty">Noch keine Einträge in diesem Zeitraum. Je öfter du eincheckst, desto mehr Muster werden sichtbar.</p>`}
-    <div class="white"><p class="lbl" style="margin-bottom:8px">Energie</p><div class="bars">${B.map(x => `<div><span class="${isNaN(x.value) ? 'none' : x.plan ? 'x' : ''}" style="height:${isNaN(x.value) ? 0 : x.value / 5 * 100}%"></span>${x.label}</div>`).join('')}</div><p class="sub" style="font-size:12px;margin-top:6px">Orange: mit Planänderung</p></div>
+    ${energyLine(S.per, cs, D.imps)}
+    <div class="white"><p class="lbl" style="margin-bottom:8px">Energie Ø je ${({ Heute: 'Tageszeit', Woche: 'Tag', Monat: 'Woche', Jahr: 'Monat' } as const)[S.per]}</p><div class="bars">${B.map(x => `<div><span class="${isNaN(x.value) ? 'none' : x.plan ? 'x' : ''}" style="height:${isNaN(x.value) ? 0 : x.value / 5 * 100}%"></span>${x.label}</div>`).join('')}</div><p class="sub" style="font-size:12px;margin-top:6px">Orange: mit Planänderung</p></div>
     <div class="white" style="display:flex;flex-direction:column;gap:8px"><p class="lbl">Was hilft dir</p>${rates.length ? rates.map(x => `<div class="hb"><span>${x.label}</span><span class="t"><i style="width:${x.pct}%"></i></span><b>${x.pct} %</b></div>`).join('') : '<p class="empty">Noch keine Hilfen bewertet.</p>'}</div>
     <div class="white" style="display:flex;flex-direction:column;gap:8px"><p class="lbl">Häufigste Auslöser</p>${trig.length ? trig.map(x => `<div class="hb"><span>${esc(x[0])}</span><span class="t"><i class="o" style="width:${x[1] / maxT * 100}%"></i></span><b>${x[1]}×</b></div>`).join('') : '<p class="empty">Noch keine Auslöser.</p>'}</div>
     <div class="white"><p class="lbl" style="margin-bottom:4px">Deine Reflexionen</p>${refl.length ? refl.map(r => `<div class="refl">${face(r.face, 30)}<div><small>${St.fmtDate(r.ts, { weekday: 'short' })}, ${r.day ? 'Tag' : St.hm(r.ts)}</small><p>${esc(r.text)}</p></div></div>`).join('') : '<p class="empty">Noch keine Reflexionen.</p>'}</div>
@@ -356,6 +358,12 @@ function resetFlow() { S.sel = new Set(); S.why = ''; S.when = 'later'; S.i = 0;
 
 /* ---------------- Eingaben ---------------- */
 app.addEventListener('click', async e => {
+  const pt = (e.target as Element).closest('[data-pt]') as SVGGElement | null;
+  if (pt) {
+    const q = pointInfo(+pt.dataset.pt!), el = document.getElementById('ptinfo');
+    if (q && el) el.textContent = S.per === 'Heute' ? `${St.hm(q.ts)} · Energie ${q.e} · ${q.label}` : `${St.fmtDate(q.ts, { weekday: 'short', day: 'numeric', month: 'numeric' })} · Energie Ø ${St.num1(q.e)} · ${q.label}`;
+    return;
+  }
   const t = (e.target as HTMLElement).closest('button'); if (!t || t.disabled) return;
   const d = t.dataset;
   if (d.go) { await go(d.go); return; }
