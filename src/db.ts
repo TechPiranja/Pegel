@@ -87,6 +87,7 @@ export async function loadSettings(): Promise<Settings> {
 export async function saveSettings(s: Settings) { await (await db()).put('kv', s, 'settings'); }
 
 export async function addCheckIn(c: CheckIn) { return (await db()).add('checkins', c); }
+export async function deleteCheckIn(id: number) { await (await db()).delete('checkins', id); }
 export async function checkInsSince(from: number, to = Infinity): Promise<CheckIn[]> {
   return (await db()).getAllFromIndex('checkins', 'ts', IDBKeyRange.bound(from, to === Infinity ? Number.MAX_SAFE_INTEGER : to));
 }

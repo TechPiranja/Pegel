@@ -6,7 +6,7 @@ import type { CheckIn, DayEntry, Focus, HelpKey, Helped, Impulse, Settings, Week
 import { CATS, SENS, PLAN, WHY, HELP, HELP_LABEL, IDEAS, DIS_WHAT, DIS_FEEL, MOODL, HELPED_LABEL, IMP_WHAT, IMP_BEFORE, IMP_HELP, CALM_ALT, impAlternatives } from './content';
 import * as St from './stats';
 import { eCls, esc, svg, face, steps, top, act, info, rad, scale, moodPick, reflBox, sw, nav, spacer } from './ui';
-import { energyLine, pointInfo } from './chart';
+import { energyLine, energyGauge, pointInfo } from './chart';
 import { downloadJSON, downloadCSV, readBackupFile } from './export';
 
 /* ---------------- Zustand ---------------- */
@@ -22,6 +22,7 @@ const S = {
   dayHard: 0, dayMood: 0, dayRefl: '',
   wi: 0, weekMood: 0, weekRefl: '',
   impWhat: new Set<string>(), impBefore: new Set<string>(), impId: 0, impI: 0, impAlt: '',
+  undoId: 0,
   toast: '', pendingImport: null as DB.Backup | null, importErr: ''
 };
 // Daten-Zwischenspeicher, wird bei jedem Seitenwechsel frisch aus der Datenbank geladen
@@ -42,17 +43,13 @@ const greet = () => {
 const lastEnergy = () => D.all.length ? D.all.reduce((a, b) => (a.ts > b.ts ? a : b)).energyAfter : 3;
 const isStandalone = () => matchMedia('(display-mode: standalone)').matches || (navigator as unknown as { standalone?: boolean }).standalone === true;
 
-/* Energie-Karte: letzte Energie in ihrer Stufenfarbe, dazu der Trend */
-function energyCard() {
-  if (!D.all.length) return '';
-  const last = D.all.reduce((a, b) => (a.ts > b.ts ? a : b));
-  const t = today(), tr = St.energyTrend(D.all);
-  const when = last.ts >= St.startOfDay() ? `heute ${St.hm(last.ts)}` : St.fmtDate(last.ts, { weekday: 'short', day: 'numeric', month: 'numeric' }) + ', ' + St.hm(last.ts);
-  return `<div class="ecard ${eCls(last.energyAfter)}" role="group" aria-label="Energie zuletzt ${last.energyAfter} von 5${tr ? ', Trend ' + tr.label : ''}">
-    <span class="big">${last.energyAfter}</span>
-    <span class="tx"><b>Energie zuletzt</b><small>${when}${t.length ? ' · Ø heute ' + St.num1(St.avgEnergy(t)) : ''}</small></span>
-    ${tr ? `<span class="tr">${svg(tr.icon)}${tr.label}</span>` : '<span class="tr" style="font-weight:500;max-width:84px;text-align:center">Trend ab 3 Einträgen</span>'}
-  </div>`;
+/* Energie-Bogen: Tippen trägt die Energie sofort ein (mit Rückgängig) */
+function homeGauge() {
+  const t = today();
+  const counts = [1, 2, 3, 4, 5].map(n => t.filter(c => c.energyAfter === n).length);
+  const last = t.length ? t.reduce((a, b) => (a.ts > b.ts ? a : b)) : null;
+  const sub = last ? `jetzt · Ø heute ${St.num1(St.avgEnergy(t))}` : '';
+  return `<div class="grp"><p style="margin:0;font-weight:600">Wie viel Energie hast du gerade?</p>${energyGauge(counts, last ? last.energyAfter : null, sub, St.energyTrend(D.all))}</div>`;
 }
 
 /* ---------------- Ansichten ---------------- */
@@ -84,15 +81,16 @@ const V: Record<string, () => string> = {
     const f = D.focus;
     const fOver = f && f.plannedEnd <= now();
     return `<div><p class="sub">${St.fmtDate(now())}</p><h1 class="h1" style="font-size:24px">${greet()}</h1></div>
-    ${scale('energy', 'Wie viel Energie hast du gerade?', S.energy)}
-    ${S.energyDirty ? `<button class="btn sec" data-esave>Energie ${S.energy} speichern</button>` : ''}
-    ${energyCard()}
-    <div class="grp"><p class="lbl">Heute bisher</p><div class="row3">${[[String(t.length), 'Check-ins'], [String(reize), 'Reize'], [String(impsToday().length), 'Impulse']].map(x => `<div class="flat"><b>${x[0]}</b><small>${x[1]}</small></div>`).join('')}</div></div>
+    ${homeGauge()}
     <div class="grp"><p class="lbl">Was möchtest du tun?</p>
     ${fOver ? act('warm', 'focusDone', 'hourglass', 'Fokus ist vorbei', 'Kurz sagen, wie er lief') : ''}
-    ${act('pri', 'c1', 'plus', 'Einchecken', 'Was ist gerade los?')}
-    ${act('', 'imp1', 'smartphone', 'Impuls notieren', 'Flüchten wollen, zum Handy greifen')}
-    <div class="mini"><button data-go="${f ? (fOver ? 'focusDone' : 'focusOn') : 'focus'}">${svg('hourglass')}${f ? 'Fokus läuft' : 'Fokus'}${svg('chevron-right')}</button><button class="calm" data-go="calmH">${svg('moon')}Zu viel${svg('chevron-right')}</button></div></div>
+    <div class="quick">${[
+      ['pri', 'c1', 'plus', 'Einchecken'],
+      ['', 'imp1', 'smartphone', 'Impuls'],
+      [f ? 'warm' : '', f ? (fOver ? 'focusDone' : 'focusOn') : 'focus', 'hourglass', f ? 'Fokus läuft' : 'Fokus'],
+      ['calm', 'calmH', 'moon', 'Zu viel']
+    ].map(q => `<button class="${q[0]}" data-go="${q[1]}"><span class="ci">${svg(q[2])}</span>${q[3]}${svg('chevron-right', 'ch')}</button>`).join('')}</div></div>
+    <div class="grp"><p class="lbl">Heute bisher</p><div class="row3">${[[String(t.length), 'Check-ins'], [String(reize), 'Reize'], [String(impsToday().length), 'Impulse']].map(x => `<div class="flat"><b>${x[0]}</b><small>${x[1]}</small></div>`).join('')}</div></div>
     ${isStandalone() ? '' : `<button class="btn txt" data-go="install" style="font-size:15px;font-weight:500">${svg('download')}Auf den Home-Bildschirm legen</button>`}`;
   },
 
@@ -338,11 +336,11 @@ function render() {
   app.className = 'scr' + (dark ? ' dark' : '');
   document.body.classList.toggle('dark', dark);
   document.querySelector('meta[name=theme-color]')?.setAttribute('content', dark ? '#1b2326' : '#f4f2ee');
-  app.innerHTML = `<main class="body ${NAVV.includes(v) ? 'nb' : ''}">${V[v]()}</main>${NAVV.includes(v) ? nav(v) : ''}${S.toast ? `<div class="toast" role="status">${esc(S.toast)}</div>` : ''}`;
+  app.innerHTML = `<main class="body ${NAVV.includes(v) ? 'nb' : ''}">${V[v]()}</main>${NAVV.includes(v) ? nav(v) : ''}${S.toast ? `<div class="toast" role="status">${esc(S.toast)}${S.undoId ? '<button class="undo" data-undo>Rückgängig</button>' : ''}</div>` : ''}`;
   if (v === 'calm') breathLoop(); else clearInterval(timer);
   clearInterval(tick);
   if (v === 'focusOn') tick = window.setInterval(() => { if (D.focus && D.focus.plannedEnd <= now()) go('focusDone'); else render(); }, 30000);
-  if (S.toast) { clearTimeout(toastT); toastT = window.setTimeout(() => { S.toast = ''; app.querySelector('.toast')?.remove(); }, 3500); }
+  if (S.toast) { clearTimeout(toastT); toastT = window.setTimeout(() => { S.toast = ''; S.undoId = 0; app.querySelector('.toast')?.remove(); }, S.undoId ? 6000 : 3500); }
 }
 
 async function load() {
@@ -377,10 +375,20 @@ async function go(v: string, toast = '') {
   if (v !== 'settings') S.importErr = '';
   await load();
   if (v === 'home' && !S.energyDirty) S.energy = 0;
+  if (!toast) S.undoId = 0;
   S.toast = toast; S.v = v; render();
   app.querySelector('.body')?.scrollTo(0, 0);
   (app.querySelector('h1') as HTMLElement | null)?.setAttribute('tabindex', '-1');
 }
+
+async function gaugeSave(n: number) {
+  const id = await DB.addCheckIn({ ts: now(), kind: 'energy', triggers: [], energyAfter: n });
+  await go('home', `Energie ${n} eingetragen.`); S.undoId = Number(id); render();
+}
+app.addEventListener('keydown', e => {
+  const g = (e.target as Element).closest?.('[data-gauge]') as SVGGElement | null;
+  if (g && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); gaugeSave(+g.dataset.gauge!); }
+});
 
 async function saveSet() { await DB.saveSettings(S.set); }
 function resetFlow() { S.sel = new Set(); S.why = ''; S.when = 'later'; S.i = 0; S.helped = null; S.before = 0; S.after = 0; S.refl = ''; S.reflOpen = false; }
@@ -393,7 +401,10 @@ app.addEventListener('click', async e => {
     if (q && el) el.textContent = S.per === 'Heute' ? `${St.hm(q.ts)} · Energie ${q.e} · ${q.label}` : `${St.fmtDate(q.ts, { weekday: 'short', day: 'numeric', month: 'numeric' })} · Energie Ø ${St.num1(q.e)} · ${q.label}`;
     return;
   }
+  const g = (e.target as Element).closest('[data-gauge]') as SVGGElement | null;
+  if (g) { await gaugeSave(+g.dataset.gauge!); return; }
   const t = (e.target as HTMLElement).closest('button'); if (!t || t.disabled) return;
+  if ('undo' in t.dataset) { if (S.undoId) await DB.deleteCheckIn(S.undoId); S.undoId = 0; await go(S.v, 'Entfernt.'); return; }
   const d = t.dataset;
   if (d.go) { await go(d.go); return; }
   if (d.sc) {

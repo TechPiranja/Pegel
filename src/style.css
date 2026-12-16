@@ -167,3 +167,19 @@ svg.line{display:block;width:100%;height:auto;margin-top:6px;overflow:visible}
 .ecard .tr{display:flex;flex-direction:column;align-items:center;gap:2px;font-size:12px;font-weight:600}
 .ecard .tr .ic{width:26px;height:26px;stroke-width:2.25}
 .etile{background:var(--eb)!important;color:var(--ei)}.etile small,.etile .sub{color:var(--ei)!important}
+/* Startseite v0.5: Bogen + kleine quadratische Knöpfe */
+.gauge{display:flex;flex-direction:column;align-items:center;margin:-4px 0 0}
+.gauge svg{width:100%;max-width:360px;height:auto;overflow:visible;touch-action:manipulation}
+.gseg{cursor:pointer;outline:none}
+.gseg:focus-visible path:first-child{stroke:#a5633f}
+.gtrend{display:inline-flex;align-items:center;gap:6px;margin:-2px 0 0;font-size:14px;font-weight:600;color:var(--k);background:var(--s);border-radius:14px;padding:6px 12px}
+.gtrend .ic{width:18px;height:18px;color:var(--p)}
+.quick{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}
+.quick button{position:relative;aspect-ratio:1;display:flex;flex-direction:column;align-items:flex-start;justify-content:space-between;padding:12px 10px 10px;border-radius:20px;border:1.5px solid var(--l);background:var(--s);cursor:pointer;font-size:13px;font-weight:600;text-align:left;line-height:1.2;box-shadow:0 1px 4px rgba(34,41,44,.06)}
+.quick button .ci{width:34px;height:34px;border-radius:17px;display:grid;place-items:center;background:var(--ps);color:var(--p)}
+.quick button .ci .ic{width:19px;height:19px}
+.quick button .ch{position:absolute;right:8px;top:12px;width:16px;height:16px;color:var(--m)}
+.quick button.pri{background:var(--p);border-color:var(--p);color:#fff}.quick button.pri .ci{background:rgba(255,255,255,.18);color:#fff}.quick button.pri .ch{color:#fff}
+.quick button.calm{background:#1b2326;border-color:#1b2326;color:#e6ebea}.quick button.calm .ci{background:#2c393d;color:#e6ebea}.quick button.calm .ch{color:#e6ebea}
+.quick button.warm .ci{background:var(--ws);color:var(--w)}
+.toast .undo{background:none;border:0;color:#f1e3d8;font-weight:600;text-decoration:underline;margin-left:10px;cursor:pointer;min-height:32px}

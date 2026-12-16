@@ -1,6 +1,7 @@
 // Energie-Verlauf: alle Einträge chronologisch als Linie (SVG, ohne Bibliothek).
 import type { CheckIn, Impulse } from './db';
 import { esc } from './ui';
+import { ICO } from './icons';
 import * as St from './stats';
 
 const W = 340, H = 170, L = 26, R = 10, T = 10, B = 40; // Ränder; unten Platz für Achse + Impuls-Striche
@@ -61,4 +62,30 @@ export function energyLine(p: St.Period, cs0: CheckIn[], is: Impulse[]): string 
     <p class="sub" id="ptinfo" aria-live="polite" style="font-size:13px;min-height:20px;margin:2px 0 4px">Tippe auf einen Punkt für Details.</p>
     <div class="legend"><span><i class="lg-dot"></i>Energie</span><span><i class="lg-dia"></i>mit Planänderung</span>${is.some(i => i.ts >= x0 && i.ts <= x1) ? '<span><i class="lg-imp"></i>Impuls</span>' : ''}</div>`
       : '<p class="empty" style="margin-top:6px">Noch keine Einträge in diesem Zeitraum.</p>'}</div>`;
+}
+
+/* Energie-Bogen für die Startseite: 5 feste Segmente, jedes direkt antippbar */
+const ARC = { 1: ['#eaa69d', '#6e1f18'], 2: ['#f0bf95', '#6b3410'], 3: ['#e7d47e', '#54460a'], 4: ['#bfd486', '#3a4b0c'], 5: ['#98cba2', '#1f4d29'] } as Record<number, [string, string]>;
+const INK = { 1: '#8c2b22', 2: '#874316', 3: '#665510', 4: '#4a5e12', 5: '#285f34' } as Record<number, string>;
+export function energyGauge(counts: number[], current: number | null, sub: string, trend: St.Trend, selected = 0): string {
+  const cx = 170, cy = 182, r = 128, sw = 30, gap = 2.2; // Grad
+  const pt = (deg: number, rad = r) => [cx + rad * Math.cos(deg * Math.PI / 180), cy - rad * Math.sin(deg * Math.PI / 180)];
+  const seg = (n: number) => {
+    const a0 = 180 - (n - 1) * 36 - (n === 1 ? 0 : gap / 2), a1 = 180 - n * 36 + (n === 5 ? 0 : gap / 2);
+    const [x0, y0] = pt(a0), [x1, y1] = pt(a1), mid = (a0 + a1) / 2;
+    const [lx, ly] = pt(mid), [ox, oy] = pt(mid, r + sw / 2 + 14);
+    const on = selected === n;
+    return `<g class="gseg" data-gauge="${n}" role="button" tabindex="0" aria-label="Energie ${n} eintragen, heute ${counts[n - 1]} Mal">
+      <path d="M${x0.toFixed(1)},${y0.toFixed(1)} A${r},${r} 0 0 1 ${x1.toFixed(1)},${y1.toFixed(1)}" fill="none" stroke="${ARC[n][0]}" stroke-width="${on ? sw + 6 : sw}"/>
+      <text x="${lx.toFixed(1)}" y="${(ly + 6).toFixed(1)}" text-anchor="middle" font-size="17" font-weight="600" fill="${ARC[n][1]}">${n}</text>
+      ${counts[n - 1] ? `<text x="${ox.toFixed(1)}" y="${(oy + 4).toFixed(1)}" text-anchor="middle" font-size="12" font-weight="600" fill="#5c666d">${counts[n - 1]}×</text>` : ''}
+      <path d="M${x0.toFixed(1)},${y0.toFixed(1)} A${r},${r} 0 0 1 ${x1.toFixed(1)},${y1.toFixed(1)}" fill="none" stroke="transparent" stroke-width="${sw + 22}"/>
+    </g>`;
+  };
+  const centre = current === null
+    ? `<text x="${cx}" y="${cy - 34}" text-anchor="middle" font-size="16" fill="#5c666d">Tippe auf den Bogen,</text><text x="${cx}" y="${cy - 12}" text-anchor="middle" font-size="16" fill="#5c666d">wie viel Energie du hast</text>`
+    : `<text x="${cx}" y="${cy - 30}" text-anchor="middle" font-size="58" font-weight="600" fill="${INK[Math.round(current)]}">${current}</text>
+       <text x="${cx}" y="${cy - 4}" text-anchor="middle" font-size="14" fill="#5c666d">${esc(sub)}</text>`;
+  return `<div class="gauge"><svg viewBox="0 0 340 196" role="group" aria-label="Energie heute">${[1, 2, 3, 4, 5].map(seg).join('')}${centre}</svg>
+    ${trend ? `<p class="gtrend">${'<svg class="ic" viewBox="0 0 24 24" aria-hidden="true">' + (ICO[trend.icon] ?? '') + '</svg>'}Trend: ${trend.label}</p>` : ''}</div>`;
 }
