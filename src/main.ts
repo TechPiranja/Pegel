@@ -1,5 +1,6 @@
 // Pegel – MVP als Web-App. Ablauf und Gestaltung nach Prototyp v0.5.
 import './style.css';
+import { registerSW } from 'virtual:pwa-register';
 import * as DB from './db';
 import type { CheckIn, DayEntry, Focus, HelpKey, Helped, Impulse, Settings, WeekEntry } from './db';
 import { CATS, SENS, PLAN, WHY, HELP, HELP_LABEL, IDEAS, DIS_WHAT, DIS_FEEL, MOODL, HELPED_LABEL, IMP_WHAT, IMP_BEFORE, IMP_HELP, CALM_ALT, impAlternatives } from './content';
@@ -335,7 +336,21 @@ async function load() {
   D.focusToday = (await DB.focusSince(St.startOfDay())).length;
 }
 
+/* Updates: neue Version wird im Hintergrund geladen und beim nächsten ruhigen Moment
+   (Wechsel auf eine Hauptseite) aktiviert – nie mitten in einem Check-in. */
+let updateReady = false;
+const updateSW = registerSW({
+  onNeedRefresh() { updateReady = true; if (NAVV.includes(S.v)) updateSW(true); },
+  onRegisteredSW(_url, r) {
+    if (!r) return;
+    const check = () => r.update().catch(() => { });
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') check(); });
+    setInterval(check, 30 * 60000);
+  }
+});
+
 async function go(v: string, toast = '') {
+  if (updateReady && NAVV.includes(v)) { updateSW(true); return; }
   if (v === 'calmH') { S.from = 'home'; v = 'calm'; }
   if (v === 'calmF') { S.from = 'flow'; v = 'calm'; }
   if (v === 'wk' && S.v !== 'wk') { S.wi = 0; S.weekMood = 0; S.weekRefl = ''; }

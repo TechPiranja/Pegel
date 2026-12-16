@@ -8,8 +8,8 @@ export default defineConfig({
   build: { target: 'es2020' },
   plugins: [
     VitePWA({
-      registerType: 'autoUpdate',
-      injectRegister: 'script',
+      registerType: 'prompt',
+      injectRegister: false,
       includeAssets: ['icon.svg', 'apple-touch-icon.png'],
       manifest: {
         name: 'Pegel',
