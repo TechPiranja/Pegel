@@ -19,9 +19,9 @@ export function dayAverages(cs: CheckIn[]) {
 }
 
 /* 1. Tag als Farbband: jede Energiestufe gilt bis zum nächsten Eintrag */
-export function dayBand(cs0: CheckIn[], is: Impulse[], dayStart = St.startOfDay()): string {
+export function dayBand(cs0: CheckIn[], is: Impulse[], dayStart = St.startOfDay(), compact = false): string {
   const cs = cs0.filter(c => c.ts >= dayStart && c.ts < dayStart + St.DAY).sort((a, b) => a.ts - b.ts);
-  if (!cs.length) return card('Dein Tag als Farbband', '<p class="empty">Noch keine Einträge heute.</p>');
+  if (!cs.length) return compact ? '' : card('Dein Tag als Farbband', '<p class="empty">Noch keine Einträge heute.</p>');
   const H = 3600000, W = 340, x0h = Math.min(6, new Date(cs[0].ts).getHours()), x0 = dayStart + x0h * H;
   // Das Band wächst mit dem Tag: bis jetzt plus etwas Luft, mindestens 9 Stunden, höchstens bis Mitternacht
   const isToday = dayStart === St.startOfDay(), x1h = isToday ? Math.min(24, Math.max(x0h + 9, Math.ceil((Date.now() - dayStart) / H) + 2)) : 24, x1 = dayStart + x1h * H;
@@ -35,7 +35,7 @@ export function dayBand(cs0: CheckIn[], is: Impulse[], dayStart = St.startOfDay(
   });
   s += is.filter(i => i.ts >= x0 && i.ts < x1).map(i => `<line x1="${x(i.ts)}" x2="${x(i.ts)}" y1="58" y2="68" stroke="${M}" stroke-width="2" stroke-linecap="round"/>`).join('');
   s += Array.from({ length: 9 }, (_, i) => i * 3).filter(h => h >= x0h && h <= x1h - 1).map(h => `<text x="${x(dayStart + h * H)}" y="86" text-anchor="middle" font-size="11" fill="${M}">${h}</text>`).join('');
-  return card('Dein Tag als Farbband', `<svg viewBox="0 0 ${W} 92" role="img" aria-label="Tag als Farbband, ${cs.length} Einträge">${s}</svg><p class="cap">Jede Farbe gilt bis zum nächsten Eintrag. Striche darunter: Impulse.</p>`);
+  return card('Dein Tag als Farbband', `<svg viewBox="0 0 ${W} 92" role="img" aria-label="Tag als Farbband, ${cs.length} Einträge">${s}</svg>${compact ? '' : '<p class="cap">Jede Farbe gilt bis zum nächsten Eintrag. Striche darunter: Impulse.</p>'}`);
 }
 
 /* 2. Woche als Kreise (Mo–So, heute umrandet, Zukunft gestrichelt) */

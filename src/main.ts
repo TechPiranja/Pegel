@@ -91,6 +91,7 @@ const V: Record<string, () => string> = {
       [f ? 'warm' : '', f ? (fOver ? 'focusDone' : 'focusOn') : 'focus', 'hourglass', f ? 'Fokus läuft' : 'Fokus'],
       ['calm', 'calmH', 'moon', 'Zu viel']
     ].map(q => `<button class="${q[0]}" data-go="${q[1]}"><span class="ci">${svg(q[2])}</span>${q[3]}</button>`).join('')}</div></div>
+    ${Vis.dayBand(D.all, D.imps, St.startOfDay(), true)}
     <div class="grp"><p class="lbl">Heute bisher</p><div class="row3">${[[String(t.length), 'Check-ins'], [String(reize), 'Reize'], [String(impsToday().length), 'Impulse']].map(x => `<div class="flat"><b>${x[0]}</b><small>${x[1]}</small></div>`).join('')}</div></div>
     ${isStandalone() ? '' : `<button class="btn txt" data-go="install" style="font-size:15px;font-weight:500">${svg('download')}Auf den Home-Bildschirm legen</button>`}`;
   },
