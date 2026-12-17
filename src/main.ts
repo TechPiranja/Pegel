@@ -7,6 +7,7 @@ import { CATS, SENS, PLAN, WHY, HELP, HELP_LABEL, IDEAS, DIS_WHAT, DIS_FEEL, MOO
 import * as St from './stats';
 import { eCls, esc, svg, face, steps, top, act, info, rad, scale, moodPick, reflBox, sw, nav, spacer } from './ui';
 import { energyLine, energyGauge, pointInfo } from './chart';
+import * as Vis from './vis';
 import { downloadJSON, downloadCSV, readBackupFile } from './export';
 
 /* ---------------- Zustand ---------------- */
@@ -118,7 +119,7 @@ const V: Record<string, () => string> = {
   calm: () => `<div class="top"><button class="back" data-calmclose>${svg('x')}Schließen</button><button class="pill" data-snd aria-pressed="${S.set.sound}">${svg(S.set.sound ? 'volume-2' : 'volume-x')}${S.set.sound ? 'Klang an' : 'Klang aus'}</button></div>
     ${spacer}
     <h1 class="h1 center" style="font-size:30px">Du bist sicher.</h1><p class="sub center" style="font-size:17px">Nichts muss jetzt entschieden werden.</p>
-    <div class="breath ${S.set.motion ? '' : 'still'}" aria-hidden="true"><i class="o"></i><i class="c"></i></div>
+    ${breathRing()}
     <p class="sub center" id="phase" aria-live="polite">Einatmen …</p>
     ${info('Eine Idee', IDEAS[S.idea])}
     ${spacer}
@@ -178,16 +179,18 @@ const V: Record<string, () => string> = {
     const from = St.periodStart(S.per);
     const cs = D.all.filter(c => c.ts >= from);
     const B = St.bars(S.per, cs);
-    const rates = St.helpRates(cs).slice(0, 3);
     const trig = St.topTriggers(cs);
     const maxT = trig.length ? trig[0][1] : 1;
     const refl = St.reflections(cs, D.days, from);
     return `<h1 class="h1">Statistik</h1><div class="seg" role="tablist">${(['Heute', 'Woche', 'Monat', 'Jahr'] as St.Period[]).map(p => `<button data-per="${p}" class="${S.per === p ? 'on' : ''}" role="tab" aria-selected="${S.per === p}">${p}</button>`).join('')}</div>
     <div class="row3">${[[String(cs.length), 'Check-ins'], [String(cs.filter(St.isSens).length), 'Reize'], [cs.length ? St.num1(St.avgEnergy(cs)) : '–', 'Energie Ø']].map((x, i) => `<div class="white ${i === 2 && cs.length ? 'etile ' + eCls(St.avgEnergy(cs)) : ''}" style="padding:12px"><b style="font-size:21px;display:block">${x[0]}</b><small class="sub" style="font-size:12px">${x[1]}</small></div>`).join('')}</div>
     ${cs.length ? '' : `<p class="empty">Noch keine Einträge in diesem Zeitraum. Je öfter du eincheckst, desto mehr Muster werden sichtbar.</p>`}
-    ${energyLine(S.per, cs, D.imps)}
+    ${S.per === 'Heute' ? Vis.dayBand(cs, D.imps) + energyLine(S.per, cs, D.imps)
+      : S.per === 'Woche' ? Vis.weekCircles(cs) + Vis.weekDots(cs)
+      : S.per === 'Monat' ? Vis.monthTiles(cs) + Vis.corridor(D.all)
+      : Vis.yearPixels(cs)}
     <div class="white"><p class="lbl" style="margin-bottom:8px">Energie Ø je ${({ Heute: 'Tageszeit', Woche: 'Tag', Monat: 'Woche', Jahr: 'Monat' } as const)[S.per]}</p><div class="bars">${B.map(x => `<div><span class="${isNaN(x.value) ? 'none' : x.plan ? 'x' : ''}" style="height:${isNaN(x.value) ? 0 : x.value / 5 * 100}%"></span>${x.label}</div>`).join('')}</div><p class="sub" style="font-size:12px;margin-top:6px">Orange: mit Planänderung</p></div>
-    <div class="white" style="display:flex;flex-direction:column;gap:8px"><p class="lbl">Was hilft dir</p>${rates.length ? rates.map(x => `<div class="hb"><span>${x.label}</span><span class="t"><i style="width:${x.pct}%"></i></span><b>${x.pct} %</b></div>`).join('') : '<p class="empty">Noch keine Hilfen bewertet.</p>'}</div>
+    ${Vis.helpDiverging(cs)}
     <div class="white" style="display:flex;flex-direction:column;gap:8px"><p class="lbl">Häufigste Auslöser</p>${trig.length ? trig.map(x => `<div class="hb"><span>${esc(x[0])}</span><span class="t"><i class="o" style="width:${x[1] / maxT * 100}%"></i></span><b>${x[1]}×</b></div>`).join('') : '<p class="empty">Noch keine Auslöser.</p>'}</div>
     <div class="white"><p class="lbl" style="margin-bottom:4px">Deine Reflexionen</p>${refl.length ? refl.map(r => `<div class="refl">${face(r.face, 30)}<div><small>${St.fmtDate(r.ts, { weekday: 'short' })}, ${r.day ? 'Tag' : St.hm(r.ts)}</small><p>${esc(r.text)}</p></div></div>`).join('') : '<p class="empty">Noch keine Reflexionen.</p>'}</div>
     ${(() => {
@@ -197,6 +200,7 @@ const V: Record<string, () => string> = {
       ${x.window ? `<p class="sub" style="margin:0">Oft zwischen ${x.window}</p>` : ''}
       ${x.topAlt ? `<p class="sub" style="margin:0">Am häufigsten gewählt: ${esc(x.topAlt[0])}</p>` : ''}` : '<p class="empty">Noch keine Impulse notiert.</p>'}</div>`;
     })()}
+    ${S.per === 'Heute' ? '' : Vis.moodField(cs, D.days, from)}
     ${act('', 'wk', 'sparkles', 'Wochenrückblick ansehen', 'Deine letzten 7 Tage in fünf Karten')}`;
   },
 
@@ -215,8 +219,10 @@ const V: Record<string, () => string> = {
     const planHelp = St.helpRates(D.all.filter(St.isPlan))[0];
     return `<div><p class="sub">${St.fmtDate(now())}</p><h1 class="h1">Dein Tag</h1></div>
     <div class="row3">${[[String(t.filter(St.isSens).length), 'Reize'], [flows.length ? `${good} von ${flows.length}` : '–', 'hat geholfen'], [String(ti.length), 'Impulse']].map(x => `<div class="white" style="padding:12px"><b style="font-size:19px;display:block">${x[0]}</b><small class="sub" style="font-size:12px">${x[1]}</small></div>`).join('')}</div>
+    ${Vis.dayBand(D.all, D.imps)}
     <div class="white"><p class="lbl">So bist du damit umgegangen</p>${rows.length ? rows.map(r => r.html).join('') : '<p class="empty" style="margin-top:6px">Heute noch keine Einträge.</p>'}</div>
     ${planHelp && planHelp.n >= 3 ? info('Eine Beobachtung', `Nach Planänderungen hilft dir „${planHelp.label}“ in ${planHelp.pct} % der Fälle.`) : ''}
+    ${Vis.weekCircles(D.all)}
     <div class="grp"><p class="lbl">Abschließen und zurückschauen</p>${act('pri', 'ev1', 'sun', dayDone ? 'Tagesabschluss ändern' : 'Tag abschließen', dayDone ? 'Schon gespeichert, du kannst ihn anpassen' : 'Zwei Fragen und kurz reflektieren')}${act('', 'wk', 'sparkles', 'Dein Wochenrückblick', 'Deine letzten 7 Tage in fünf Karten')}</div>`;
   },
   ev1: () => `${top('review', 'Zurück', '1 von 3')}${steps(1, 3)}<h1 class="h1">Dein Tag neigt sich dem Ende zu</h1>
@@ -291,7 +297,7 @@ const V: Record<string, () => string> = {
      <li><span class="n">${svg('info')}</span><div><b>Sicherungsdateien</b><small>Die Datei ist nicht verschlüsselt. Bewahre sie so auf wie ein Tagebuch.</small></div></li>
     </ul>
     ${info('Wichtig', 'Pegel ist eine Alltagshilfe, keine Therapie.', 'Die App stellt keine Diagnosen. Wenn es dir dauerhaft schlecht geht, sprich mit einer Ärztin, einem Arzt oder einer Beratungsstelle.')}
-    <p class="sub" style="font-size:13px">Icons: Lucide (ISC-Lizenz). Schrift: Atkinson Hyperlegible Next (SIL Open Font License). „Pegel“ ist ein Arbeitstitel.</p>`,
+    <p class="sub" style="font-size:13px">Icons: Lucide (ISC-Lizenz). Schrift: Nunito (SIL Open Font License). „Pegel“ ist ein Arbeitstitel.</p>`,
   del: () => `${top('settings', 'Abbrechen')}<h1 class="h1">Alles löschen?</h1>
     ${info('Achtung', 'Alle Check-ins, Reflexionen, Tage und Einstellungen auf diesem Gerät werden gelöscht.', 'Das lässt sich nicht rückgängig machen. Wenn du sie behalten willst, speichere vorher eine Sicherung.')}
     ${spacer}<button class="btn sec" data-expjson>Vorher Sicherung speichern</button><button class="btn danger" data-delall>Ja, alles löschen</button>`,
@@ -320,12 +326,25 @@ function chime() {
   } catch { /* Ton ist optional */ }
 }
 function audioOn() { try { ac ??= new (window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext)(); ac.resume(); } catch { /* ohne Ton */ } }
+/* Atem-Kreis: Ring füllt sich in einer Minute, Herz in der Mitte, innerer Kreis atmet (8 s) */
+let calmStart = 0;
+function breathRing() {
+  const el = (now() - calmStart) / 1000, r = 104, C = 2 * Math.PI * r, mins = Math.floor(el / 60);
+  return `<div class="ring ${S.set.motion ? '' : 'still'}" style="--d:-${(el % 60).toFixed(2)}s;--b:-${(el % 8).toFixed(2)}s" aria-hidden="true">
+    <svg viewBox="0 0 240 240"><circle cx="120" cy="120" r="${r}" fill="none" stroke="#2c393d" stroke-width="6"/>
+    <circle class="prog" cx="120" cy="120" r="${r}" fill="none" stroke="#9fc4b4" stroke-width="6" stroke-linecap="round" stroke-dasharray="${C.toFixed(1)}" stroke-dashoffset="${C.toFixed(1)}" transform="rotate(-90 120 120)" style="--c:${C.toFixed(1)}"/>
+    <g class="knob"><circle cx="120" cy="${120 - r}" r="9" fill="#1b2326" stroke="#9fc4b4" stroke-width="4"/></g></svg>
+    <span class="core">${svg('heart')}</span></div>
+    <p class="sub center" id="mins" style="margin:-4px 0 0;font-size:14px">${mins ? `${mins} ${mins === 1 ? 'Minute' : 'Minuten'} geschafft` : 'Eine Minute, ganz in Ruhe'}</p>`;
+}
 function breathLoop() {
   clearInterval(timer); ph = 0;
   const el = () => document.getElementById('phase');
   timer = window.setInterval(() => {
     ph ^= 1; const e = el(); if (!e) { clearInterval(timer); return; }
     e.textContent = ph ? 'Ausatmen …' : 'Einatmen …';
+    const m = Math.floor((now() - calmStart) / 60000), me = document.getElementById('mins');
+    if (me && m) me.textContent = `${m} ${m === 1 ? 'Minute' : 'Minuten'} geschafft`;
     if (S.set.sound) chime();
   }, 4000);
 }
@@ -365,6 +384,7 @@ async function go(v: string, toast = '') {
   if (updateReady && NAVV.includes(v)) { updateSW(true); return; }
   if (v === 'calmH') { S.from = 'home'; v = 'calm'; }
   if (v === 'calmF') { S.from = 'flow'; v = 'calm'; }
+  if (v === 'calm' && S.v !== 'calm') calmStart = now();
   if (v === 'wk' && S.v !== 'wk') { S.wi = 0; S.weekMood = 0; S.weekRefl = ''; }
   if (v === 'ev1' && !S.v.startsWith('ev')) {
     const d = D.days.find(x => x.date === St.dayKey(now()));
@@ -401,6 +421,8 @@ app.addEventListener('click', async e => {
     if (q && el) el.textContent = S.per === 'Heute' ? `${St.hm(q.ts)} · Energie ${q.e} · ${q.label}` : `${St.fmtDate(q.ts, { weekday: 'short', day: 'numeric', month: 'numeric' })} · Energie Ø ${St.num1(q.e)} · ${q.label}`;
     return;
   }
+  const di = (e.target as Element).closest('[data-dinfo]') as HTMLElement | null;
+  if (di) { const c = di.closest('.vis')?.querySelector('.dinfo'); if (c) c.textContent = di.dataset.dinfo!; return; }
   const g = (e.target as Element).closest('[data-gauge]') as SVGGElement | null;
   if (g) { await gaugeSave(+g.dataset.gauge!); return; }
   const t = (e.target as HTMLElement).closest('button'); if (!t || t.disabled) return;

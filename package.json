@@ -1,7 +1,7 @@
 {
   "name": "pegel",
   "private": true,
-  "version": "0.5.1",
+  "version": "0.6.0",
   "type": "module",
   "scripts": {
     "dev": "vite --host",
@@ -17,7 +17,7 @@
     "vite-plugin-pwa": "^2.0.0"
   },
   "dependencies": {
-    "@fontsource/atkinson-hyperlegible-next": "^5.3.1",
+    "@fontsource-variable/nunito": "^5.3.1",
     "idb": "^8.0.4"
   }
 }

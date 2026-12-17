@@ -1,6 +1,6 @@
 // Erzeugt src/icons.ts aus lucide-static (ISC-Lizenz). Aufruf: node scripts/icons.mjs
 import { readFileSync, writeFileSync } from 'node:fs';
-const names = ['house','chart-column','history','settings','chevron-right','check','info','moon','hourglass','plus','volume-2','volume-x','sun','lock-keyhole','hand-heart','arrow-left','x','zap','waves','calendar-x','users','drama','battery-low','heart-pulse','ear','sparkles','download','upload','trash-2','shield-check','file-text','bell-off','smartphone','at-sign','cloud-fog','shuffle','hand','trending-up','trending-down','arrow-right','activity'];
+const names = ['house','chart-column','history','settings','chevron-right','check','info','moon','hourglass','plus','volume-2','volume-x','sun','lock-keyhole','hand-heart','arrow-left','x','zap','waves','calendar-x','users','drama','battery-low','heart-pulse','ear','sparkles','download','upload','trash-2','shield-check','file-text','bell-off','smartphone','at-sign','cloud-fog','shuffle','hand','trending-up','trending-down','arrow-right','activity','heart'];
 const out = {};
 for (const n of names) {
   const s = readFileSync(new URL(`../node_modules/lucide-static/icons/${n}.svg`, import.meta.url), 'utf8');
