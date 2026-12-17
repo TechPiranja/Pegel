@@ -53,6 +53,24 @@ function homeGauge() {
   return `<div class="grp"><p style="margin:0;font-weight:600">Wie viel Energie hast du gerade?</p>${energyGauge(counts, last ? last.energyAfter : null, sub, St.energyTrend(D.all))}</div>`;
 }
 
+/* Kopf-Kacheln in Muster: Vergleich mit dem Zeitraum davor (statt reiner Zählwerte) */
+function periodCompare(per: St.Period, from: number, cs: CheckIn[], is: Impulse[]) {
+  const pd = new Date(from);
+  if (per === 'Woche') pd.setDate(pd.getDate() - 7); else if (per === 'Monat') pd.setMonth(pd.getMonth() - 1); else pd.setFullYear(pd.getFullYear() - 1);
+  const pFrom = pd.getTime();
+  const pcs = D.all.filter(c => c.ts >= pFrom && c.ts < from), pis = D.imps.filter(i => i.ts >= pFrom && i.ts < from);
+  const prevName = { Woche: 'Vorwoche', Monat: 'Vormonat', Jahr: 'Vorjahr', Heute: 'gestern' }[per];
+  const days = Math.max(1, Math.round((St.startOfDay() + St.DAY - from) / St.DAY));
+  const active = new Set(cs.map(c => St.startOfDay(c.ts))).size;
+  const arrow = (d: number, goodUp: boolean) => Math.abs(d) < 0.05 ? svg('arrow-right') : svg(d > 0 ? 'trending-up' : 'trending-down', (d > 0) === goodUp ? 'good' : 'bad');
+  const e = cs.length ? St.avgEnergy(cs) : NaN, pe = pcs.length ? St.avgEnergy(pcs) : NaN;
+  const t1 = `<div class="cmpt ${isNaN(e) ? '' : 'etile ' + eCls(e)}"><small>Energie Ø</small><b>${isNaN(e) ? '–' : St.num1(e)}</b><span>${!isNaN(e) && !isNaN(pe) ? `${arrow(e - pe, true)}${e - pe >= 0 ? '+' : '−'}${St.num1(Math.abs(e - pe))} zur ${prevName}` : `noch kein Vergleich`}</span></div>`;
+  const di = is.length - pis.length;
+  const t2 = `<div class="cmpt white"><small>Impulse</small><b>${is.length}</b><span>${pis.length || is.length ? `${arrow(di, false)}${di > 0 ? '+' : di < 0 ? '−' : '±'}${Math.abs(di)} zur ${prevName}` : 'keine'}</span></div>`;
+  const t3 = `<div class="cmpt white"><small>Tage aktiv</small><b>${active}<em> / ${days}</em></b><span class="ring-s"><i style="width:${Math.round(active / days * 100)}%"></i></span></div>`;
+  return `<div class="row3">${t1}${t2}${t3}</div>`;
+}
+
 /* Ein Tag im Tagebuch: Kopf mit Datum, Ø-Energie und Stimmung; darunter die Einträge als Zeitleiste */
 function diaryDay(ds: number, cs0: CheckIn[], is: Impulse[], day: DayEntry | undefined, isToday: boolean) {
   const cs = [...cs0].sort((a, b) => a.ts - b.ts);
@@ -202,7 +220,7 @@ const V: Record<string, () => string> = {
     const is = D.imps.filter(i => i.ts >= from);
     return `<header class="tabhead"><span class="tabic">${svg('chart-spline')}</span><div><h1 class="h1">Muster</h1><p class="sub">Was sich über Wochen und Monate zeigt</p></div></header>
     <div class="seg" role="tablist">${(['Woche', 'Monat', 'Jahr'] as St.Period[]).map(p => `<button data-per="${p}" class="${S.per === p ? 'on' : ''}" role="tab" aria-selected="${S.per === p}">${p}</button>`).join('')}</div>
-    <div class="row3">${[[String(cs.length), 'Check-ins'], [String(is.length), 'Impulse'], [cs.length ? St.num1(St.avgEnergy(cs)) : '–', 'Energie Ø']].map((x, i) => `<div class="white ${i === 2 && cs.length ? 'etile ' + eCls(St.avgEnergy(cs)) : ''}" style="padding:12px"><b style="font-size:21px;display:block">${x[0]}</b><small class="sub" style="font-size:12px">${x[1]}</small></div>`).join('')}</div>
+    ${periodCompare(S.per, from, cs, is)}
     ${cs.length ? '' : `<p class="empty">Noch keine Einträge in diesem Zeitraum. Je öfter du eincheckst, desto mehr Muster werden sichtbar.</p>`}
     ${S.per === 'Woche' ? Vis.weekCircles(cs) + Vis.weekDots(cs)
       : S.per === 'Monat' ? Vis.monthTiles(cs) + Vis.corridor(D.all)

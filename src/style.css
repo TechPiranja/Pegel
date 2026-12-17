@@ -254,3 +254,12 @@ svg.line{display:block;width:100%;height:auto;margin-top:6px;overflow:visible}
 .bub{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
 .bub span{background:var(--ws);color:#874316;border-radius:999px;font-weight:600}
 .bub b{opacity:.75;margin-left:2px}
+.cmpt{border-radius:20px;padding:12px;display:flex;flex-direction:column;gap:2px;min-height:96px}
+.cmpt small{font-size:12px;color:var(--m)}.cmpt.etile small{color:var(--ei)}
+.cmpt b{font-size:22px;line-height:1.15}.cmpt b em{font-style:normal;font-size:14px;font-weight:500;color:var(--m)}
+.cmpt span{display:flex;align-items:center;gap:3px;font-size:11px;font-weight:600;color:var(--m);margin-top:auto}
+.cmpt.etile span{color:var(--ei)}
+.cmpt span .ic{width:14px;height:14px;flex:none}
+.cmpt .ic.good{color:#22524a}.cmpt .ic.bad{color:#7a2c1e}
+.ring-s{height:6px;border-radius:3px;background:#ece9e3;overflow:hidden;display:block!important}
+.ring-s i{display:block;height:100%;background:var(--p);border-radius:3px}
