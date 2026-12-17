@@ -3,7 +3,7 @@ import './style.css';
 import { registerSW } from 'virtual:pwa-register';
 import * as DB from './db';
 import type { CheckIn, DayEntry, Focus, HelpKey, Helped, Impulse, Settings, WeekEntry } from './db';
-import { CATS, SENS, PLAN, WHY, HELP, HELP_LABEL, IDEAS, DIS_WHAT, DIS_FEEL, MOODL, HELPED_LABEL, IMP_WHAT, IMP_BEFORE, IMP_HELP, CALM_ALT, impAlternatives } from './content';
+import { CATS, SENS, PLAN, WHY, HELP, HELP_LABEL, DIS_WHAT, DIS_FEEL, MOODL, HELPED_LABEL, IMP_WHAT, IMP_BEFORE, IMP_HELP, CALM_ALT, impAlternatives } from './content';
 import * as St from './stats';
 import { eCls, esc, svg, face, steps, top, act, info, rad, scale, moodPick, reflBox, sw, nav, spacer } from './ui';
 import { energyGauge, pointInfo } from './chart';
@@ -157,10 +157,8 @@ const V: Record<string, () => string> = {
     ${spacer}
     <h1 class="h1 center" style="font-size:30px">Du bist sicher.</h1><p class="sub center" style="font-size:17px">Nichts muss jetzt entschieden werden.</p>
     ${breathRing()}
-    <p class="sub center" id="phase" aria-live="polite">Einatmen …</p>
-    ${info('Eine Idee', IDEAS[S.idea])}
     ${spacer}
-    <div style="display:flex;gap:10px"><button class="btn sec" data-idea>Andere Idee</button><button class="btn pri" data-calmclose>Mir geht's besser</button></div>`,
+    <div class="calmact"><button class="btn txt ${calmDone() ? '' : 'hidden'}" data-again>Noch eine Minute</button><button class="btn pri" data-calmclose>Mir geht's besser</button></div>`,
   ask: () => {
     const en = S.from === 'energy';
     return `${top(en ? 'c1' : 'help', 'Zurück', en ? '' : '4 von 4')}${en ? '' : steps(4, 4)}<h1 class="h1">${en ? 'Energie notieren' : 'Hat dir das geholfen?'}</h1>
@@ -358,25 +356,34 @@ function chime() {
 function audioOn() { try { ac ??= new (window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext)(); ac.resume(); } catch { /* ohne Ton */ } }
 /* Atem-Kreis: Ring füllt sich in einer Minute, Herz in der Mitte, innerer Kreis atmet (8 s) */
 let calmStart = 0;
+const CALM_MS = 60000;
+const calmDone = () => now() - calmStart >= CALM_MS;
 function breathRing() {
-  const el = (now() - calmStart) / 1000, r = 104, C = 2 * Math.PI * r, mins = Math.floor(el / 60);
-  return `<div class="ring ${S.set.motion ? '' : 'still'}" style="--d:-${(el % 60).toFixed(2)}s;--b:-${(el % 8).toFixed(2)}s" aria-hidden="true">
+  const el = (now() - calmStart) / 1000, r = 104, C = 2 * Math.PI * r, done = calmDone();
+  return `<div class="ring ${S.set.motion ? '' : 'still'} ${done ? 'done' : ''}" id="ring" style="--d:-${Math.min(el, 59.99).toFixed(2)}s;--b:-${(el % 8).toFixed(2)}s" aria-hidden="true">
     <svg viewBox="0 0 240 240"><circle cx="120" cy="120" r="${r}" fill="none" stroke="#2c393d" stroke-width="6"/>
-    <circle class="prog" cx="120" cy="120" r="${r}" fill="none" stroke="#9fc4b4" stroke-width="6" stroke-linecap="round" stroke-dasharray="${C.toFixed(1)}" stroke-dashoffset="${C.toFixed(1)}" transform="rotate(-90 120 120)" style="--c:${C.toFixed(1)}"/>
+    <circle class="prog" cx="120" cy="120" r="${r}" fill="none" stroke="#9fc4b4" stroke-width="6" stroke-linecap="round" stroke-dasharray="${C.toFixed(1)}" stroke-dashoffset="${done ? 0 : C.toFixed(1)}" transform="rotate(-90 120 120)" style="--c:${C.toFixed(1)}"/>
     <g class="knob"><circle cx="120" cy="${120 - r}" r="9" fill="#1b2326" stroke="#9fc4b4" stroke-width="4"/></g></svg>
-    <span class="core">${svg('heart')}</span></div>
-    <p class="sub center" id="mins" style="margin:-4px 0 0;font-size:14px">${mins ? `${mins} ${mins === 1 ? 'Minute' : 'Minuten'} geschafft` : 'Eine Minute, ganz in Ruhe'}</p>`;
+    <span class="core">${svg('heart')}</span><span class="spark s1"></span><span class="spark s2"></span><span class="spark s3"></span><span class="spark s4"></span></div>
+    <p class="sub center" id="phase" aria-live="polite" style="font-size:16px">${done ? 'Geschafft. Eine Minute nur für dich.' : 'Einatmen …'}</p>`;
 }
 function breathLoop() {
   clearInterval(timer); ph = 0;
-  const el = () => document.getElementById('phase');
+  if (calmDone()) return;
   timer = window.setInterval(() => {
-    ph ^= 1; const e = el(); if (!e) { clearInterval(timer); return; }
-    e.textContent = ph ? 'Ausatmen …' : 'Einatmen …';
-    const m = Math.floor((now() - calmStart) / 60000), me = document.getElementById('mins');
-    if (me && m) me.textContent = `${m} ${m === 1 ? 'Minute' : 'Minuten'} geschafft`;
-    if (S.set.sound) chime();
-  }, 4000);
+    const e = document.getElementById('phase'), ring = document.getElementById('ring');
+    if (!e || !ring) { clearInterval(timer); return; }
+    if (calmDone()) {
+      clearInterval(timer);
+      ring.classList.add('done', 'celebrate');
+      e.textContent = 'Geschafft. Eine Minute nur für dich.';
+      document.querySelector('[data-again]')?.classList.remove('hidden');
+      if (S.set.sound) { chime(); setTimeout(chime, 350); }
+      return;
+    }
+    const p = Math.floor((now() - calmStart) / 4000) % 2;
+    if (p !== ph) { ph = p; e.textContent = ph ? 'Ausatmen …' : 'Einatmen …'; if (S.set.sound) chime(); }
+  }, 250);
 }
 
 function render() {
@@ -507,7 +514,7 @@ app.addEventListener('click', async e => {
   }
   else if ('next' in d) { if (S.i < HELP[S.help].length - 1) S.i++; else { await go('ask'); return; } }
   else if ('snd' in d) { S.set.sound = !S.set.sound; if (S.set.sound) { audioOn(); chime(); } await saveSet(); }
-  else if ('idea' in d) { S.idea = (S.idea + 1) % IDEAS.length; }
+  else if ('again' in d) { calmStart = now(); }
   else if ('calmclose' in d) { await go(S.from === 'flow' ? 'help' : 'home'); return; }
   else if ('reflopen' in d) { S.reflOpen = true; render(); (document.getElementById('ta-refl') as HTMLTextAreaElement | null)?.focus(); return; }
   else if ('save' in d) {

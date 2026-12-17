@@ -25,6 +25,7 @@ button{font:inherit;color:inherit}
 .btn.sec{background:var(--s);color:var(--p);border:1.5px solid var(--p)}
 .btn.txt{background:none;color:var(--p);min-height:44px}
 .btn:disabled{opacity:.4;cursor:default}
+.dark .btn.txt{color:#9fc4b4}
 .dark .btn.sec{background:none;color:var(--k);border-color:var(--m)}.dark .btn.pri{background:#5e8f97}
 .act{display:flex;align-items:center;gap:12px;width:100%;text-align:left;padding:11px 14px;min-height:60px;border-radius:18px;border:1.5px solid var(--l);background:var(--s);cursor:pointer;box-shadow:0 2px 8px rgba(34,41,44,.07)}
 .act .ci{width:36px;height:36px;border-radius:18px;display:grid;place-items:center;flex:none;background:var(--ps);color:var(--p)}
@@ -91,16 +92,31 @@ button{font:inherit;color:inherit}
 .breath .o{width:200px;height:200px;opacity:.22;animation:br 8s ease-in-out infinite}
 .breath .c{width:140px;height:140px;opacity:.65;animation:br 8s ease-in-out infinite}
 @keyframes br{0%,100%{transform:scale(.62)}50%{transform:scale(1)}}
-@media(prefers-reduced-motion:reduce){.breath i{animation:none}.ring .core{animation:none}}
+@media(prefers-reduced-motion:reduce){.breath i{animation:none}.ring .core{animation:none}.ring.celebrate .core,.ring.celebrate .spark{animation:none}}
 .ring{position:relative;width:min(240px,70vw);aspect-ratio:1;margin:4px auto;display:grid;place-items:center}
 .ring>svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible}
-.ring .prog{animation:fill 60s linear infinite;animation-delay:var(--d)}
-.ring .knob{transform-origin:120px 120px;animation:spin 60s linear infinite;animation-delay:var(--d)}
+.ring .prog{animation:fill 60s linear 1 forwards;animation-delay:var(--d)}
+.ring .knob{transform-origin:120px 120px;animation:spin 60s linear 1 forwards;animation-delay:var(--d)}
 @keyframes fill{from{stroke-dashoffset:var(--c)}to{stroke-dashoffset:0}}
 @keyframes spin{from{transform:rotate(0)}to{transform:rotate(360deg)}}
 .ring .core{width:62%;aspect-ratio:1;border-radius:50%;background:#2f4a52;display:grid;place-items:center;animation:br 8s ease-in-out infinite;animation-delay:var(--b)}
 .ring .core .ic{width:44px;height:44px;color:#f1e3d8;stroke-width:1.6}
 .still.ring .core{animation:none}
+.ring.done .prog{animation:none;stroke-dashoffset:0}
+.ring.done .knob{animation:none;opacity:0;transition:opacity .6s}
+.ring.done .core{animation:none;background:#34525a}
+.ring.done .core .ic{fill:#f1e3d8}
+.ring.celebrate .core{animation:pop .9s cubic-bezier(.3,1.5,.5,1) 1}
+.ring.celebrate>svg .prog{filter:drop-shadow(0 0 6px rgba(159,196,180,.55))}
+.spark{position:absolute;left:50%;top:50%;width:10px;height:10px;margin:-5px;border-radius:50%;background:#9fc4b4;opacity:0;pointer-events:none}
+.spark.s2,.spark.s4{background:#ecc39a;width:8px;height:8px;margin:-4px}
+.ring.celebrate .spark{animation:spark 1.4s ease-out 1 forwards}
+
+.ring.celebrate .spark.s1{--tx:0px;--ty:-92px}.ring.celebrate .spark.s2{--tx:78px;--ty:-50px;animation-delay:.08s}.ring.celebrate .spark.s3{--tx:-78px;--ty:-50px;animation-delay:.14s}.ring.celebrate .spark.s4{--tx:0px;--ty:84px;animation-delay:.2s}
+@keyframes pop{0%{transform:scale(1)}35%{transform:scale(1.12)}65%{transform:scale(.97)}100%{transform:scale(1)}}
+@keyframes spark{0%{opacity:0;transform:translate(0,0) scale(.4)}25%{opacity:1}100%{opacity:0;transform:translate(var(--tx),var(--ty)) scale(1)}}
+.calmact{display:flex;flex-direction:column;gap:10px}
+.hidden{display:none!important}
 .still .breath i{animation:none}
 .pill{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--m);border-radius:18px;padding:7px 12px;background:none;font-size:14px;cursor:pointer;min-height:40px}
 .pill .ic{width:18px;height:18px}
@@ -263,3 +279,4 @@ svg.line{display:block;width:100%;height:auto;margin-top:6px;overflow:visible}
 .cmpt .ic.good{color:#22524a}.cmpt .ic.bad{color:#7a2c1e}
 .ring-s{height:6px;border-radius:3px;background:#ece9e3;overflow:hidden;display:block!important}
 .ring-s i{display:block;height:100%;background:var(--p);border-radius:3px}
+@media(prefers-reduced-motion:reduce){.ring.celebrate .core,.ring.celebrate .spark{animation:none}}
