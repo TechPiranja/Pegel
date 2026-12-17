@@ -132,7 +132,7 @@ export function helpDiverging(cs: CheckIn[]): string {
 export function moodField(cs: CheckIn[], days: DayEntry[], from: number): string {
   const av = dayAverages(cs);
   const pts = days.filter(d => d.ts >= from).map(d => { const [yy, mm, dd] = d.date.split('-').map(Number); const a = av.get(new Date(yy, mm - 1, dd).getTime()); return a ? { mood: d.mood, e: a.avg, date: d.date } : null; }).filter(Boolean) as { mood: number; e: number; date: string }[];
-  if (!pts.length) return card('Gefühl und Energie', '<p class="empty">Kommt, sobald du Tage abschließt (Rückblick → Tag abschließen).</p>');
+  if (!pts.length) return card('Gefühl und Energie', '<p class="empty">Kommt, sobald du Tage abschließt (Tagebuch → Heute abschließen).</p>');
   const W = 320, H = 200, x = (m: number) => 30 + (m - 1) / 4 * (W - 60), y = (e: number) => 34 + (5 - e) / 4 * (H - 56);
   const Q: [number, number, string, number][] = [[0, 0, 'angespannt', 2], [1, 0, 'lebendig', 4], [0, 1, 'erschöpft', 1], [1, 1, 'ruhig', 5]];
   let s = Q.map(([c, r, t, e]) => `<rect x="${c * W / 2 + 2}" y="${r * H / 2 + 2}" width="${W / 2 - 4}" height="${H / 2 - 4}" rx="16" fill="${E_TILE[e]}"/><text x="${c * W / 2 + 14}" y="${r * H / 2 + 22}" font-size="12" font-weight="700" fill="${E_INK[e]}">${t}</text>`).join('');

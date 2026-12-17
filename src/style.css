@@ -216,3 +216,23 @@ svg.line{display:block;width:100%;height:auto;margin-top:6px;overflow:visible}
 .dv .t:before{content:"";position:absolute;left:50%;top:-4px;bottom:-4px;width:1.5px;background:#d4cfc6}
 .dv .t i{position:absolute;top:0;height:100%;border-radius:7px}
 .dv em{font-style:normal;font-weight:700;text-align:end}
+/* Tab-Köpfe: auf einen Blick, wofür der Tab ist */
+.tabhead{display:flex;align-items:center;gap:12px}
+.tabhead .tabic{width:44px;height:44px;border-radius:22px;background:var(--ps);color:var(--p);display:grid;place-items:center;flex:none}
+.tabhead .h1{margin:0}.tabhead .sub{margin:2px 0 0}
+/* Tagebuch */
+.diary{display:flex;flex-direction:column;gap:10px}
+.diary .dh{display:flex;justify-content:space-between;align-items:center;gap:10px}
+.diary .dh b{display:block;font-size:17px}.diary .dh small{color:var(--m);font-size:13px}
+.diary .dm{display:flex;align-items:center;gap:8px}
+.pill-e{background:var(--eb);color:var(--ei);font-weight:700;font-size:13px;border-radius:12px;padding:4px 10px}
+.tl{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;position:relative}
+.tl li{display:grid;grid-template-columns:44px 30px minmax(0,1fr);gap:10px;align-items:start;padding:8px 0;position:relative}
+.tl li:not(:last-child)::after{content:"";position:absolute;left:68px;top:36px;bottom:-8px;width:2px;background:#ece9e3}
+.tl .tm{color:var(--m);font-size:13px;font-weight:600;padding-top:5px}
+.tl .dot{width:30px;height:30px;border-radius:50%;display:grid;place-items:center;font-size:13px;font-weight:700;background:var(--eb,#ece9e3);color:var(--ei,var(--m));position:relative;z-index:1}
+.tl .imp .dot{background:#ece9e3;color:var(--m)}.tl .imp .dot .ic{width:16px;height:16px}
+.tl .d b{display:block;font-size:15px;font-weight:600}.tl .d small{display:block;color:var(--m);font-size:13px}
+.tl q{display:block;margin-top:4px;font-size:14px;color:var(--k);font-style:italic;quotes:"„" "“"}
+.dayrefl{display:flex;gap:10px;align-items:flex-start;background:var(--sub);border-radius:14px;padding:10px 12px}
+.dayrefl p{margin:0;font-size:14px}

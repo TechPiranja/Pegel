@@ -29,6 +29,6 @@ export const moodPick = (k: string, cur: number) =>
 export const reflBox = (k: string, q: string, val: string) =>
   `<div class="grp"><label class="lbl" for="ta-${k}">${q}</label><textarea class="field" id="ta-${k}" data-ta="${k}" maxlength="400" placeholder="Ein, zwei Sätze reichen.">${esc(val)}</textarea><p class="count" id="cnt-${k}">${val.length} / 400</p></div>`;
 export const sw = (k: string, on: boolean, label: string) => `<button class="sw ${on ? 'on' : ''}" data-sw="${k}" role="switch" aria-checked="${on}" aria-label="${label}"></button>`;
-export const NAV: [string, string, string][] = [['home', 'Heute', 'house'], ['stats', 'Statistik', 'chart-column'], ['review', 'Rückblick', 'history'], ['settings', 'Einstellungen', 'settings']];
+export const NAV: [string, string, string][] = [['home', 'Heute', 'house'], ['stats', 'Muster', 'chart-spline'], ['review', 'Tagebuch', 'book-open'], ['settings', 'Einstellungen', 'settings']];
 export const nav = (v: string) => `<nav class="nav">${NAV.map(n => `<button data-go="${n[0]}" class="${v === n[0] ? 'on' : ''}" ${v === n[0] ? 'aria-current="page"' : ''}><span>${svg(n[2])}</span>${n[1]}</button>`).join('')}</nav>`;
 export const spacer = '<div style="flex:1"></div>';

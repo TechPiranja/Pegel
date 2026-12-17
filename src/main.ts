@@ -6,7 +6,7 @@ import type { CheckIn, DayEntry, Focus, HelpKey, Helped, Impulse, Settings, Week
 import { CATS, SENS, PLAN, WHY, HELP, HELP_LABEL, IDEAS, DIS_WHAT, DIS_FEEL, MOODL, HELPED_LABEL, IMP_WHAT, IMP_BEFORE, IMP_HELP, CALM_ALT, impAlternatives } from './content';
 import * as St from './stats';
 import { eCls, esc, svg, face, steps, top, act, info, rad, scale, moodPick, reflBox, sw, nav, spacer } from './ui';
-import { energyLine, energyGauge, pointInfo } from './chart';
+import { energyGauge, pointInfo } from './chart';
 import * as Vis from './vis';
 import { downloadJSON, downloadCSV, readBackupFile } from './export';
 
@@ -23,7 +23,7 @@ const S = {
   dayHard: 0, dayMood: 0, dayRefl: '',
   wi: 0, weekMood: 0, weekRefl: '',
   impWhat: new Set<string>(), impBefore: new Set<string>(), impId: 0, impI: 0, impAlt: '',
-  undoId: 0,
+  undoId: 0, diaryDays: 7,
   toast: '', pendingImport: null as DB.Backup | null, importErr: ''
 };
 // Daten-Zwischenspeicher, wird bei jedem Seitenwechsel frisch aus der Datenbank geladen
@@ -53,6 +53,24 @@ function homeGauge() {
   return `<div class="grp"><p style="margin:0;font-weight:600">Wie viel Energie hast du gerade?</p>${energyGauge(counts, last ? last.energyAfter : null, sub, St.energyTrend(D.all))}</div>`;
 }
 
+/* Ein Tag im Tagebuch: Kopf mit Datum, Ø-Energie und Stimmung; darunter die Einträge als Zeitleiste */
+function diaryDay(ds: number, cs0: CheckIn[], is: Impulse[], day: DayEntry | undefined, isToday: boolean) {
+  const cs = [...cs0].sort((a, b) => a.ts - b.ts);
+  const a = cs.length ? St.avgEnergy(cs) : NaN;
+  type Row = { ts: number; html: string };
+  const rows: Row[] = [
+    ...cs.map(c => ({ ts: c.ts, html: `<li><span class="tm">${St.hm(c.ts)}</span><span class="dot ${eCls(c.energyAfter)}">${c.energyAfter}</span><span class="d"><b>${c.kind === 'energy' ? 'Energie notiert' : esc(c.triggers.join(', '))}</b>${c.help ? `<small>${HELP_LABEL[c.help]}${c.helped ? ' · ' + HELPED_LABEL[c.helped] : ''}</small>` : ''}${c.refl ? `<q>${esc(c.refl)}</q>` : ''}</span></li>` })),
+    ...is.map(i => ({ ts: i.ts, html: `<li class="imp"><span class="tm">${St.hm(i.ts)}</span><span class="dot">${svg('smartphone')}</span><span class="d"><b>Impuls: ${esc(i.what.join(', '))}</b><small>${i.alt ? 'Stattdessen: ' + esc(i.alt) : i.before.length ? 'Davor: ' + esc(i.before.join(', ')) : 'Notiert'}</small></span></li>` }))
+  ].sort((x, y) => x.ts - y.ts);
+  const title = isToday ? 'Heute' : St.fmtDate(ds, { weekday: 'long' }) + (ds === St.startOfDay() - St.DAY ? ' (gestern)' : '');
+  return `<section class="white diary">
+    <div class="dh"><div><b>${title}</b><small>${St.fmtDate(ds, { day: 'numeric', month: 'long' })}</small></div>
+      <div class="dm">${day ? `<span title="Stimmung">${face(day.mood, 28)}</span>` : ''}${!isNaN(a) ? `<span class="pill-e ${eCls(a)}">Ø ${St.num1(a)}</span>` : ''}</div></div>
+    ${rows.length ? `<ol class="tl">${rows.map(r => r.html).join('')}</ol>` : '<p class="empty">Noch keine Einträge.</p>'}
+    ${day && day.refl ? `<div class="dayrefl">${face(day.mood, 26)}<p>${esc(day.refl)}</p></div>` : ''}
+  </section>`;
+}
+
 /* ---------------- Ansichten ---------------- */
 const V: Record<string, () => string> = {
   /* Onboarding */
@@ -60,7 +78,7 @@ const V: Record<string, () => string> = {
     ${steps(1, 5)}<h1 class="h1">Willkommen</h1><p class="sub" style="font-size:17px">Diese App hilft dir, Reize und Energie im Blick zu behalten und in schwierigen Momenten wieder runterzukommen.</p>
     ${spacer}<button class="btn pri" data-go="o2">Weiter</button><button class="btn txt" data-go="o5">Überspringen</button>`,
   o2: () => `${top('o1', 'Zurück')}${steps(2, 5)}<h1 class="h1">So funktioniert es</h1>
-    <ul class="list">${[['plus', 'Einchecken', 'Tippe an, was gerade los ist.'], ['hand-heart', 'Was jetzt hilft', 'Kurze Schritte, eine Sache nach der anderen.'], ['check', 'Hat es geholfen?', 'Ja, ein bisschen oder nein.'], ['chart-column', 'Muster sehen', 'Die Statistik zeigt, was dir guttut.']].map(x => `<li><span class="n">${svg(x[0])}</span><div><b>${x[1]}</b><small>${x[2]}</small></div></li>`).join('')}</ul>
+    <ul class="list">${[['plus', 'Einchecken', 'Tippe an, was gerade los ist.'], ['hand-heart', 'Was jetzt hilft', 'Kurze Schritte, eine Sache nach der anderen.'], ['check', 'Hat es geholfen?', 'Ja, ein bisschen oder nein.'], ['chart-column', 'Muster sehen', 'Unter „Muster“ siehst du, was dir guttut.']].map(x => `<li><span class="n">${svg(x[0])}</span><div><b>${x[1]}</b><small>${x[2]}</small></div></li>`).join('')}</ul>
     ${spacer}<button class="btn pri" data-go="o3">Weiter</button>`,
   o3: () => `${top('o2', 'Zurück')}${steps(3, 5)}<h1 class="h1">Wie soll die App dich ansprechen?</h1>
     <div class="grp">${rad('useName', 'ja', 'Mit meinem Namen', S.set.useName)}${S.set.useName ? `<input class="field" data-in="name" value="${esc(S.set.name)}" placeholder="Dein Name" autocomplete="given-name" maxlength="40" aria-label="Dein Name">` : ''}${rad('useName', 'nein', 'Lieber ohne Namen', !S.set.useName)}</div>
@@ -151,7 +169,7 @@ const V: Record<string, () => string> = {
     const alts = impAlternatives([...S.impBefore]);
     return `${top('impHelp', 'Zurück', `${IMP_HELP.length + 1} von ${IMP_HELP.length + 1}`)}${steps(4, 4)}<h1 class="h1">Was machst du stattdessen?</h1><p class="sub">Wähle eine kleine Sache. Sie muss nicht perfekt sein.</p>
     <div class="grp">${alts.map(a => rad('impAlt', a, a, S.impAlt === a)).join('')}</div>
-    ${info('Gut zu wissen', 'Ein Impuls ist kein Fehler.', 'Er zeigt dir, dass gerade etwas zu viel oder zu wenig ist. In der Statistik siehst du mit der Zeit, wann er oft kommt.')}
+    ${info('Gut zu wissen', 'Ein Impuls ist kein Fehler.', 'Er zeigt dir, dass gerade etwas zu viel oder zu wenig ist. Unter „Muster“ siehst du mit der Zeit, wann er oft kommt.')}
     ${spacer}<button class="btn pri" data-impdone>${S.impAlt === CALM_ALT ? 'Ruhe-Ansicht öffnen' : 'Fertig'}</button><button class="btn txt" data-go="home">Überspringen</button>`;
   },
 
@@ -176,55 +194,54 @@ const V: Record<string, () => string> = {
     ${spacer}<button class="btn pri" data-fend ${S.frating ? '' : 'disabled'}>Fokus abschließen</button>`,
 
   /* Statistik */
+  /* Muster: was sich über Wochen zeigt (kein „Heute“ – das steht auf der Startseite) */
   stats: () => {
+    if (S.per === 'Heute') S.per = 'Woche';
     const from = St.periodStart(S.per);
     const cs = D.all.filter(c => c.ts >= from);
-    const B = St.bars(S.per, cs);
     const trig = St.topTriggers(cs);
     const maxT = trig.length ? trig[0][1] : 1;
-    const refl = St.reflections(cs, D.days, from);
-    return `<h1 class="h1">Statistik</h1><div class="seg" role="tablist">${(['Heute', 'Woche', 'Monat', 'Jahr'] as St.Period[]).map(p => `<button data-per="${p}" class="${S.per === p ? 'on' : ''}" role="tab" aria-selected="${S.per === p}">${p}</button>`).join('')}</div>
-    <div class="row3">${[[String(cs.length), 'Check-ins'], [String(cs.filter(St.isSens).length), 'Reize'], [cs.length ? St.num1(St.avgEnergy(cs)) : '–', 'Energie Ø']].map((x, i) => `<div class="white ${i === 2 && cs.length ? 'etile ' + eCls(St.avgEnergy(cs)) : ''}" style="padding:12px"><b style="font-size:21px;display:block">${x[0]}</b><small class="sub" style="font-size:12px">${x[1]}</small></div>`).join('')}</div>
+    const planHelp = St.helpRates(D.all.filter(St.isPlan))[0];
+    const is = D.imps.filter(i => i.ts >= from), ix = St.impulseSummary(is);
+    return `<header class="tabhead"><span class="tabic">${svg('chart-spline')}</span><div><h1 class="h1">Muster</h1><p class="sub">Was sich über Wochen und Monate zeigt</p></div></header>
+    <div class="seg" role="tablist">${(['Woche', 'Monat', 'Jahr'] as St.Period[]).map(p => `<button data-per="${p}" class="${S.per === p ? 'on' : ''}" role="tab" aria-selected="${S.per === p}">${p}</button>`).join('')}</div>
+    <div class="row3">${[[String(cs.length), 'Check-ins'], [String(is.length), 'Impulse'], [cs.length ? St.num1(St.avgEnergy(cs)) : '–', 'Energie Ø']].map((x, i) => `<div class="white ${i === 2 && cs.length ? 'etile ' + eCls(St.avgEnergy(cs)) : ''}" style="padding:12px"><b style="font-size:21px;display:block">${x[0]}</b><small class="sub" style="font-size:12px">${x[1]}</small></div>`).join('')}</div>
     ${cs.length ? '' : `<p class="empty">Noch keine Einträge in diesem Zeitraum. Je öfter du eincheckst, desto mehr Muster werden sichtbar.</p>`}
-    ${S.per === 'Heute' ? Vis.dayBand(cs, D.imps) + energyLine(S.per, cs, D.imps)
-      : S.per === 'Woche' ? Vis.weekCircles(cs) + Vis.weekDots(cs)
+    ${S.per === 'Woche' ? Vis.weekCircles(cs) + Vis.weekDots(cs)
       : S.per === 'Monat' ? Vis.monthTiles(cs) + Vis.corridor(D.all)
       : Vis.yearPixels(cs)}
-    <div class="white"><p class="lbl" style="margin-bottom:8px">Energie Ø je ${({ Heute: 'Tageszeit', Woche: 'Tag', Monat: 'Woche', Jahr: 'Monat' } as const)[S.per]}</p><div class="bars">${B.map(x => `<div><span class="${isNaN(x.value) ? 'none' : x.plan ? 'x' : ''}" style="height:${isNaN(x.value) ? 0 : x.value / 5 * 100}%"></span>${x.label}</div>`).join('')}</div><p class="sub" style="font-size:12px;margin-top:6px">Orange: mit Planänderung</p></div>
+    ${planHelp && planHelp.n >= 3 ? info('Eine Beobachtung', `Nach Planänderungen hilft dir „${planHelp.label}“ in ${planHelp.pct} % der Fälle.`) : ''}
     ${Vis.helpDiverging(cs)}
     <div class="white" style="display:flex;flex-direction:column;gap:8px"><p class="lbl">Häufigste Auslöser</p>${trig.length ? trig.map(x => `<div class="hb"><span>${esc(x[0])}</span><span class="t"><i class="o" style="width:${x[1] / maxT * 100}%"></i></span><b>${x[1]}×</b></div>`).join('') : '<p class="empty">Noch keine Auslöser.</p>'}</div>
-    <div class="white"><p class="lbl" style="margin-bottom:4px">Deine Reflexionen</p>${refl.length ? refl.map(r => `<div class="refl">${face(r.face, 30)}<div><small>${St.fmtDate(r.ts, { weekday: 'short' })}, ${r.day ? 'Tag' : St.hm(r.ts)}</small><p>${esc(r.text)}</p></div></div>`).join('') : '<p class="empty">Noch keine Reflexionen.</p>'}</div>
-    ${(() => {
-      const is = D.imps.filter(i => i.ts >= from), x = St.impulseSummary(is);
-      return `<div class="white" style="display:flex;flex-direction:column;gap:6px"><p class="lbl">Impulse: flüchten wollen</p>${x.n ? `<b style="font-size:21px">${x.n}×</b>
-      ${x.topBefore ? `<p class="sub" style="margin:0">Meist davor: ${esc(x.topBefore[0])} (${x.topBefore[1]}×)</p>` : ''}
-      ${x.window ? `<p class="sub" style="margin:0">Oft zwischen ${x.window}</p>` : ''}
-      ${x.topAlt ? `<p class="sub" style="margin:0">Am häufigsten gewählt: ${esc(x.topAlt[0])}</p>` : ''}` : '<p class="empty">Noch keine Impulse notiert.</p>'}</div>`;
-    })()}
-    ${S.per === 'Heute' ? '' : Vis.moodField(cs, D.days, from)}
-    ${act('', 'wk', 'sparkles', 'Wochenrückblick ansehen', 'Deine letzten 7 Tage in fünf Karten')}`;
+    ${ix.n ? `<div class="white" style="display:flex;flex-direction:column;gap:6px"><p class="lbl">Wann du flüchten willst</p>
+      ${ix.topBefore ? `<p style="margin:0">Meist davor: <b>${esc(ix.topBefore[0])}</b> (${ix.topBefore[1]}×)</p>` : ''}
+      ${ix.window ? `<p style="margin:0">Oft zwischen <b>${ix.window}</b></p>` : ''}
+      ${ix.topAlt ? `<p style="margin:0">Am häufigsten stattdessen: <b>${esc(ix.topAlt[0])}</b></p>` : ''}
+      ${!ix.topBefore && !ix.window && !ix.topAlt ? '<p class="empty">Noch zu wenige Impulse für ein Muster.</p>' : ''}</div>` : ''}
+    ${Vis.moodField(cs, D.days, from)}
+    ${act('', 'wk', 'sparkles', 'Wochenrückblick', 'Deine letzten 7 Tage in fünf Karten')}`;
   },
 
-  /* Rückblick / Tagesabschluss */
+  /* Tagebuch: alle Einträge, Tag für Tag */
   review: () => {
-    const t = today().sort((a, b) => a.ts - b.ts);
-    const ti = impsToday();
-    type Row = { ts: number; html: string };
-    const rows: Row[] = [
-      ...t.map(c => ({ ts: c.ts, html: `<div class="ev"><span class="tm">${St.hm(c.ts)}</span><span class="d"><b>${c.kind === 'energy' ? 'Energie notiert' : esc(c.triggers.join(', '))}</b><small>${c.help ? 'Hilfe: ' + HELP_LABEL[c.help] : 'Energie ' + c.energyAfter + ' von 5'}</small></span>${c.helped ? `<span class="tg ${c.helped === 'ja' ? 'y' : c.helped === 'nein' ? 'n' : 'm'}">${HELPED_LABEL[c.helped]}</span>` : ''}</div>` })),
-      ...ti.map(i => ({ ts: i.ts, html: `<div class="ev"><span class="tm">${St.hm(i.ts)}</span><span class="d"><b>Impuls: ${esc(i.what.join(', '))}</b><small>${i.alt ? 'Stattdessen: ' + esc(i.alt) : i.before.length ? 'Davor: ' + esc(i.before.join(', ')) : 'Notiert'}</small></span><span class="tg m">Impuls</span></div>` }))
-    ].sort((a, b) => a.ts - b.ts);
-    const flows = t.filter(c => c.kind === 'flow');
-    const good = flows.filter(c => c.helped === 'ja' || c.helped === 'bisschen').length;
+    const nDays = S.diaryDays;
+    const t0 = St.startOfDay();
     const dayDone = D.days.find(d => d.date === St.dayKey(now()));
-    const planHelp = St.helpRates(D.all.filter(St.isPlan))[0];
-    return `<div><p class="sub">${St.fmtDate(now())}</p><h1 class="h1">Dein Tag</h1></div>
-    <div class="row3">${[[String(t.filter(St.isSens).length), 'Reize'], [flows.length ? `${good} von ${flows.length}` : '–', 'hat geholfen'], [String(ti.length), 'Impulse']].map(x => `<div class="white" style="padding:12px"><b style="font-size:19px;display:block">${x[0]}</b><small class="sub" style="font-size:12px">${x[1]}</small></div>`).join('')}</div>
-    ${Vis.dayBand(D.all, D.imps)}
-    <div class="white"><p class="lbl">So bist du damit umgegangen</p>${rows.length ? rows.map(r => r.html).join('') : '<p class="empty" style="margin-top:6px">Heute noch keine Einträge.</p>'}</div>
-    ${planHelp && planHelp.n >= 3 ? info('Eine Beobachtung', `Nach Planänderungen hilft dir „${planHelp.label}“ in ${planHelp.pct} % der Fälle.`) : ''}
-    ${Vis.weekCircles(D.all)}
-    <div class="grp"><p class="lbl">Abschließen und zurückschauen</p>${act('pri', 'ev1', 'sun', dayDone ? 'Tagesabschluss ändern' : 'Tag abschließen', dayDone ? 'Schon gespeichert, du kannst ihn anpassen' : 'Zwei Fragen und kurz reflektieren')}${act('', 'wk', 'sparkles', 'Dein Wochenrückblick', 'Deine letzten 7 Tage in fünf Karten')}</div>`;
+    const cards: string[] = [];
+    let shown = 0;
+    for (let k = 0; k < 400 && shown < nDays; k++) {
+      const ds = t0 - k * St.DAY, de = ds + St.DAY;
+      const cs = D.all.filter(c => c.ts >= ds && c.ts < de), is = D.imps.filter(i => i.ts >= ds && i.ts < de);
+      const day = D.days.find(d => d.date === St.dayKey(ds));
+      if (k > 0 && !cs.length && !is.length && !day) continue;
+      shown++;
+      cards.push(diaryDay(ds, cs, is, day, k === 0));
+    }
+    const older = D.all.some(c => c.ts < t0 - 400 * St.DAY) || cards.length >= nDays;
+    return `<header class="tabhead"><span class="tabic">${svg('book-open')}</span><div><h1 class="h1">Tagebuch</h1><p class="sub">Deine Einträge, Tag für Tag</p></div></header>
+    ${act('pri', 'ev1', 'sun', dayDone ? 'Tagesabschluss ändern' : 'Heute abschließen', dayDone ? 'Schon gespeichert, du kannst ihn anpassen' : 'Zwei Fragen und kurz reflektieren')}
+    ${cards.join('')}
+    ${older ? `<button class="btn txt" data-more>Ältere Tage zeigen</button>` : ''}`;
   },
   ev1: () => `${top('review', 'Zurück', '1 von 3')}${steps(1, 3)}<h1 class="h1">Dein Tag neigt sich dem Ende zu</h1>
     ${scale('dayHard', 'Wie anstrengend war der Tag?', S.dayHard, '1 = kaum', '5 = sehr')}
@@ -262,7 +279,7 @@ const V: Record<string, () => string> = {
       best ? `<span class="k">Am besten geholfen hat dir</span><span class="big">${best.label}</span><span class="mid">in ${best.pct} % der Fälle</span>` : `<span class="k">Was dir hilft</span><span class="mid">Diese Woche hast du noch keine Hilfe bewertet. Das kommt mit der Zeit.</span>`,
       m ? `<span class="k">Ein guter Moment</span><span class="mid">„${esc(m.text)}“</span><span class="k">${St.fmtDate(m.ts, { weekday: 'long' })}${m.day ? '' : ', ' + St.hm(m.ts)}</span>${face(m.face, 64, 'rgba(255,255,255,.18)', '#fff')}` : `<span class="k">Ein guter Moment</span><span class="mid">Diese Woche gibt es noch keine Reflexion. Beim nächsten Check-in kannst du kurz eine schreiben.</span>`,
       null][S.wi];
-    return `<div class="top"><button class="back" data-go="review">${svg('x')}Schließen</button><span class="sub">${S.wi + 1} von 5</span></div><div class="sbar">${[0, 1, 2, 3, 4].map(i => `<i class="${i <= S.wi ? 'on' : ''}"></i>`).join('')}</div>
+    return `<div class="top"><button class="back" data-go="stats">${svg('x')}Schließen</button><span class="sub">${S.wi + 1} von 5</span></div><div class="sbar">${[0, 1, 2, 3, 4].map(i => `<i class="${i <= S.wi ? 'on' : ''}"></i>`).join('')}</div>
     ${st ? `<button class="story s${S.wi}" data-wnext>${st}</button>` : `<h1 class="h1">Wie war deine Woche für dich?</h1>${moodPick('weekMood', S.weekMood)}${reflBox('weekRefl', 'Was nimmst du aus dieser Woche mit? (optional)', S.weekRefl)}${spacer}<button class="btn pri" data-wkdone ${S.weekMood ? '' : 'disabled'}>Woche speichern</button>`}`;
   },
 
@@ -505,6 +522,7 @@ app.addEventListener('click', async e => {
     await go('home', 'Fokus abgeschlossen.'); return;
   }
   else if (d.per) { S.per = d.per as St.Period; }
+  else if ('more' in d) { S.diaryDays += 14; }
   else if ('wnext' in d) { S.wi = Math.min(4, S.wi + 1); }
   else if ('evdone' in d) {
     await DB.putDay({ date: St.dayKey(now()), ts: now(), hard: S.dayHard, mood: S.dayMood, refl: S.dayRefl.trim().slice(0, 400) });
