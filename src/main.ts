@@ -199,10 +199,7 @@ const V: Record<string, () => string> = {
     if (S.per === 'Heute') S.per = 'Woche';
     const from = St.periodStart(S.per);
     const cs = D.all.filter(c => c.ts >= from);
-    const trig = St.topTriggers(cs);
-    const maxT = trig.length ? trig[0][1] : 1;
-    const planHelp = St.helpRates(D.all.filter(St.isPlan))[0];
-    const is = D.imps.filter(i => i.ts >= from), ix = St.impulseSummary(is);
+    const is = D.imps.filter(i => i.ts >= from);
     return `<header class="tabhead"><span class="tabic">${svg('chart-spline')}</span><div><h1 class="h1">Muster</h1><p class="sub">Was sich über Wochen und Monate zeigt</p></div></header>
     <div class="seg" role="tablist">${(['Woche', 'Monat', 'Jahr'] as St.Period[]).map(p => `<button data-per="${p}" class="${S.per === p ? 'on' : ''}" role="tab" aria-selected="${S.per === p}">${p}</button>`).join('')}</div>
     <div class="row3">${[[String(cs.length), 'Check-ins'], [String(is.length), 'Impulse'], [cs.length ? St.num1(St.avgEnergy(cs)) : '–', 'Energie Ø']].map((x, i) => `<div class="white ${i === 2 && cs.length ? 'etile ' + eCls(St.avgEnergy(cs)) : ''}" style="padding:12px"><b style="font-size:21px;display:block">${x[0]}</b><small class="sub" style="font-size:12px">${x[1]}</small></div>`).join('')}</div>
@@ -210,14 +207,11 @@ const V: Record<string, () => string> = {
     ${S.per === 'Woche' ? Vis.weekCircles(cs) + Vis.weekDots(cs)
       : S.per === 'Monat' ? Vis.monthTiles(cs) + Vis.corridor(D.all)
       : Vis.yearPixels(cs)}
-    ${planHelp && planHelp.n >= 3 ? info('Eine Beobachtung', `Nach Planänderungen hilft dir „${planHelp.label}“ in ${planHelp.pct} % der Fälle.`) : ''}
+    ${Vis.insightTiles(cs, is)}
+    ${Vis.spectrum(cs)}
+    ${Vis.rhythm(cs)}
     ${Vis.helpDiverging(cs)}
-    <div class="white" style="display:flex;flex-direction:column;gap:8px"><p class="lbl">Häufigste Auslöser</p>${trig.length ? trig.map(x => `<div class="hb"><span>${esc(x[0])}</span><span class="t"><i class="o" style="width:${x[1] / maxT * 100}%"></i></span><b>${x[1]}×</b></div>`).join('') : '<p class="empty">Noch keine Auslöser.</p>'}</div>
-    ${ix.n ? `<div class="white" style="display:flex;flex-direction:column;gap:6px"><p class="lbl">Wann du flüchten willst</p>
-      ${ix.topBefore ? `<p style="margin:0">Meist davor: <b>${esc(ix.topBefore[0])}</b> (${ix.topBefore[1]}×)</p>` : ''}
-      ${ix.window ? `<p style="margin:0">Oft zwischen <b>${ix.window}</b></p>` : ''}
-      ${ix.topAlt ? `<p style="margin:0">Am häufigsten stattdessen: <b>${esc(ix.topAlt[0])}</b></p>` : ''}
-      ${!ix.topBefore && !ix.window && !ix.topAlt ? '<p class="empty">Noch zu wenige Impulse für ein Muster.</p>' : ''}</div>` : ''}
+    ${Vis.triggerBubbles(cs)}
     ${Vis.moodField(cs, D.days, from)}
     ${act('', 'wk', 'sparkles', 'Wochenrückblick', 'Deine letzten 7 Tage in fünf Karten')}`;
   },

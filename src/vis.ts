@@ -46,7 +46,7 @@ export function weekCircles(cs: CheckIn[], weekStart = St.startOfWeek()): string
     const a = av.get(d), fut = d > today;
     const st = a ? `background:${E_ARC[lvl(a.avg)]};color:${E_INK[lvl(a.avg)]}` : '';
     return `<div class="${d === today ? 'today' : ''}${!a ? ' none' : ''}${fut ? ' fut' : ''}" ${a ? `data-dinfo="${esc(St.fmtDate(d, { weekday: 'long', day: 'numeric', month: 'long' }))} · Ø ${St.num1(a.avg)} · ${a.n} ${a.n === 1 ? 'Eintrag' : 'Einträge'}"` : ''}><i style="${st}">${a ? lvl(a.avg) : ''}</i>${'MDMDFSS'[i]}</div>`;
-  }).join('')}</div><p class="cap dinfo" aria-live="polite">Tippe auf einen Tag für Details.</p>`);
+  }).join('')}</div><p class="cap dinfo" aria-live="polite">Tippe auf einen Tag.</p>`);
 }
 
 /* 3. Punkte statt Linie: jeder Eintrag ein Punkt, eine Spalte pro Tag */
@@ -65,7 +65,7 @@ export function weekDots(cs: CheckIn[], weekStart = St.startOfWeek()): string {
     });
     s += `<text x="${x(i)}" y="${H - 6}" text-anchor="middle" font-size="12" fill="${M}">${'MDMDFSS'[i]}</text>`;
   }
-  return card('Jeder Eintrag ein Punkt', `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Einträge der Woche als Punkte">${s}</svg><p class="cap">Keine Linie dazwischen: zwischen zwei Einträgen wird nichts erfunden.</p>`);
+  return card('Jeder Eintrag ein Punkt', `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Einträge der Woche als Punkte">${s}</svg>`);
 }
 
 /* 4. Monat als Kacheln */
@@ -80,7 +80,7 @@ export function monthTiles(cs: CheckIn[], monthStart = St.startOfMonth()): strin
       ? `<i class="${t === today ? 'today' : ''}" style="background:${E_ARC[lvl(a.avg)]};color:${E_INK[lvl(a.avg)]}" data-dinfo="${esc(St.fmtDate(t, { weekday: 'long', day: 'numeric', month: 'long' }))} · Ø ${St.num1(a.avg)} · ${a.n} ${a.n === 1 ? 'Eintrag' : 'Einträge'}">${d}</i>`
       : `<i class="e ${t === today ? 'today' : ''}">${d}</i>`;
   }
-  return card(St.fmtDate(monthStart, { month: 'long', year: 'numeric' }), `<div class="px">${h}</div><p class="cap dinfo" aria-live="polite">Jeder Tag in der Farbe seines Durchschnitts. Tippe für Details.</p>`);
+  return card(St.fmtDate(monthStart, { month: 'long', year: 'numeric' }), `<div class="px">${h}</div><p class="cap dinfo" aria-live="polite">Tippe auf einen Tag.</p>`);
 }
 
 /* 5. Jahr als Pixel: 12 Zeilen, 31 Spalten */
@@ -95,7 +95,7 @@ export function yearPixels(cs: CheckIn[], yearStart = St.startOfYear()): string 
       s += `<rect x="${14 + (d - 1) * c}" y="${m * c}" width="${c - 2}" height="${c - 2}" rx="2" fill="${a ? E_ARC[lvl(a.avg)] : '#ece9e3'}"/>`;
     }
   }
-  return card(`Dein Jahr ${y0}`, `<svg viewBox="0 0 ${W} ${12 * c}" role="img" aria-label="Jahr in Pixeln, ${av.size} Tage mit Einträgen">${s}</svg><p class="cap">Jeder Tag ein Kästchen in der Farbe seines Durchschnitts.</p>`);
+  return card(`Dein Jahr ${y0}`, `<svg viewBox="0 0 ${W} ${12 * c}" role="img" aria-label="Jahr in Pixeln, ${av.size} Tage mit Einträgen">${s}</svg>`);
 }
 
 /* 6. Dein üblicher Bereich (Korridor aus deinen eigenen Tagen) */
@@ -113,7 +113,7 @@ export function corridor(cs: CheckIn[]): string {
   s += pts.map(p => `<circle cx="${x(p.i)}" cy="${y(p.a!.avg).toFixed(1)}" r="5" fill="${E_ARC[lvl(p.a!.avg)]}" stroke="#3b6a72" stroke-width="1.5"/>`).join('');
   s += [0, 7, 13].map(i => `<text x="${x(i)}" y="${H - 4}" text-anchor="middle" font-size="11" fill="${M}">${St.fmtDate(days[i], { day: 'numeric', month: 'numeric' })}</text>`).join('');
   const below = pts.filter(p => p.a!.avg < lo - .15).length;
-  return card('Dein üblicher Bereich', `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Letzte 14 Tage im Vergleich zu deinem üblichen Bereich">${s}</svg><p class="cap">Grün: dein üblicher Bereich (Energie ${St.num1(lo)} bis ${St.num1(hi)}). ${below ? `${below} ${below === 1 ? 'Tag lag' : 'Tage lagen'} darunter.` : 'Kein Tag lag darunter.'}</p>`, 'letzte 14 Tage');
+  return card('Dein üblicher Bereich', `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Letzte 14 Tage im Vergleich zu deinem üblichen Bereich">${s}</svg>`, `${St.num1(lo)}–${St.num1(hi)}${below ? ` · ${below}× darunter` : ''}`);
 }
 
 /* 7. Was hilft dir? Energie danach minus davor, je Hilfe */
@@ -125,7 +125,7 @@ export function helpDiverging(cs: CheckIn[]): string {
   return card('Was hilft dir?', `<div class="dv">${rows.map(r => {
     const pos = r.v >= 0, w = Math.min(1, Math.abs(r.v) / 2) * 50;
     return `<div><span>${esc(r.k)}</span><span class="t"><i style="${pos ? 'left:50%' : 'right:50%'};width:${w}%;background:${pos ? E_ARC[5] : E_ARC[1]}"></i></span><em style="color:${pos ? E_INK[5] : E_INK[1]}">${pos ? '+' : '−'}${St.num1(Math.abs(r.v))}</em></div>`;
-  }).join('')}</div><p class="cap">Energie danach im Schnitt, verglichen mit davor.</p>`);
+  }).join('')}</div>`, 'nachher − vorher');
 }
 
 /* 8. Gefühlsfeld: Tagesabschluss (Stimmung) gegen Energie des Tages */
@@ -138,5 +138,53 @@ export function moodField(cs: CheckIn[], days: DayEntry[], from: number): string
   let s = Q.map(([c, r, t, e]) => `<rect x="${c * W / 2 + 2}" y="${r * H / 2 + 2}" width="${W / 2 - 4}" height="${H / 2 - 4}" rx="16" fill="${E_TILE[e]}"/><text x="${c * W / 2 + 14}" y="${r * H / 2 + 22}" font-size="12" font-weight="700" fill="${E_INK[e]}">${t}</text>`).join('');
   const seen = new Map<string, number>();
   s += pts.map(p => { const key = `${p.mood}|${Math.round(p.e * 2)}`, k = seen.get(key) ?? 0; seen.set(key, k + 1); const j = k ? (k % 2 ? 1 : -1) * Math.ceil(k / 2) * 9 : 0; return `<circle cx="${(x(p.mood) + j).toFixed(1)}" cy="${y(p.e).toFixed(1)}" r="8" fill="${E_ARC[lvl(p.e)]}" stroke="#fff" stroke-width="2"/>`; }).join('');
-  return card('Gefühl und Energie', `<svg viewBox="0 0 ${W} ${H + 20}" role="img" aria-label="${pts.length} abgeschlossene Tage nach Stimmung und Energie">${s}<text x="${W / 2}" y="${H + 16}" text-anchor="middle" font-size="11" fill="${M}">Stimmung beim Tagesabschluss →</text></svg><p class="cap">Oben viel Energie, unten wenig. Links unglücklich, rechts glücklich. Ein Punkt pro abgeschlossenem Tag.</p>`);
+  return card('Gefühl und Energie', `<svg viewBox="0 0 ${W} ${H + 20}" role="img" aria-label="${pts.length} abgeschlossene Tage nach Stimmung und Energie">${s}<text x="${W / 2}" y="${H + 16}" text-anchor="middle" font-size="11" fill="${M}">Stimmung beim Tagesabschluss →</text></svg>`);
+}
+
+
+/* Energie-Spektrum: Anteil jeder Stufe als ein Band */
+export function spectrum(cs: CheckIn[]): string {
+  if (!cs.length) return '';
+  const n = [1, 2, 3, 4, 5].map(e => cs.filter(c => c.energyAfter === e).length), tot = cs.length;
+  const segs = n.map((k, i) => ({ e: i + 1, p: k / tot })).filter(x => x.p > 0);
+  return card('Dein Energie-Spektrum', `<div class="spec">${segs.map(x => `<span class="${'e' + x.e}" style="flex:${x.p}">${x.p >= .08 ? `<b>${Math.round(x.p * 100)}%</b>` : ''}</span>`).join('')}</div>
+    <div class="spec-l"><span>1 leer</span><span>5 voll</span></div>`);
+}
+
+/* Rhythmus: Wochentag × Tageszeit, Feld in der Farbe der Durchschnitts-Energie */
+export function rhythm(cs: CheckIn[]): string {
+  if (cs.length < 5) return '';
+  const slots = [[6, 9], [9, 12], [12, 15], [15, 18], [18, 21], [21, 24]];
+  const cell = (wd: number, s0: number, s1: number) => cs.filter(c => { const d = new Date(c.ts); return (d.getDay() + 6) % 7 === wd && d.getHours() >= s0 && d.getHours() < s1; });
+  let h = '<i class="h"></i>' + slots.map(s => `<i class="h">${s[0]}</i>`).join('');
+  for (let wd = 0; wd < 7; wd++) {
+    h += `<i class="h">${'MDMDFSS'[wd]}</i>`;
+    h += slots.map(([a, b]) => { const xs = cell(wd, a, b); if (!xs.length) return '<i class="e"></i>'; const v = St.avgEnergy(xs); return `<i style="background:${E_ARC[lvl(v)]}" data-dinfo="${['Montag', 'Dienstag', 'Mittwoch', 'Donnerstag', 'Freitag', 'Samstag', 'Sonntag'][wd]}, ${a}–${b} Uhr · Ø ${St.num1(v)} · ${xs.length}×"></i>`; }).join('');
+  }
+  return card('Dein Rhythmus', `<div class="rh">${h}</div><p class="cap dinfo" aria-live="polite">Wochentag und Uhrzeit. Tippe auf ein Feld.</p>`);
+}
+
+/* Erkenntnis-Kacheln statt Sätze */
+export function insightTiles(cs: CheckIn[], is: Impulse[]): string {
+  const tiles: string[] = [];
+  const dv = new Map<string, number[]>();
+  cs.forEach(c => { if (c.help && c.energyBefore) dv.set(HELP_LABEL[c.help], [...(dv.get(HELP_LABEL[c.help]) ?? []), c.energyAfter - c.energyBefore]); });
+  const best = [...dv.entries()].map(([k, d]) => ({ k, v: St.avg(d) })).sort((a, b) => b.v - a.v)[0];
+  if (best && best.v > 0) tiles.push(`<div class="it e5"><small>Hilft am meisten</small><b>${esc(best.k)}</b><span>+${St.num1(best.v)} Energie</span></div>`);
+  const trig = St.topTriggers(cs, 1)[0];
+  if (trig) tiles.push(`<div class="it e2"><small>Häufigster Auslöser</small><b>${esc(trig[0])}</b><span>${trig[1]}×</span></div>`);
+  const ix = St.impulseSummary(is);
+  if (ix.window) tiles.push(`<div class="it neutral"><small>Impulse meist</small><b>${ix.window}</b><span>${ix.n}× insgesamt</span></div>`);
+  if (ix.topBefore) tiles.push(`<div class="it neutral"><small>Vor Impulsen oft</small><b>${esc(ix.topBefore[0])}</b><span>${ix.topBefore[1]}×</span></div>`);
+  const av = dayAverages(cs), days = [...av.entries()];
+  if (days.length >= 3) { const b = days.sort((x, y) => y[1].avg - x[1].avg)[0]; tiles.push(`<div class="it ${'e' + lvl(b[1].avg)}"><small>Bester Tag</small><b>${St.fmtDate(b[0], { weekday: 'short', day: 'numeric', month: 'numeric' })}</b><span>Ø ${St.num1(b[1].avg)}</span></div>`); }
+  return tiles.length ? `<div class="its">${tiles.join('')}</div>` : '';
+}
+
+/* Auslöser als Blasen, Größe nach Häufigkeit */
+export function triggerBubbles(cs: CheckIn[]): string {
+  const t = St.topTriggers(cs, 8);
+  if (!t.length) return '';
+  const max = t[0][1];
+  return card('Auslöser', `<div class="bub">${t.map(([k, n]) => { const sz = 0.75 + 0.5 * n / max; return `<span style="font-size:${(13 * sz).toFixed(1)}px;padding:${(6 * sz).toFixed(1)}px ${(12 * sz).toFixed(1)}px">${esc(k)} <b>${n}</b></span>`; }).join('')}</div>`);
 }

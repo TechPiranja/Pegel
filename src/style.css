@@ -236,3 +236,21 @@ svg.line{display:block;width:100%;height:auto;margin-top:6px;overflow:visible}
 .tl q{display:block;margin-top:4px;font-size:14px;color:var(--k);font-style:italic;quotes:"„" "“"}
 .dayrefl{display:flex;gap:10px;align-items:flex-start;background:var(--sub);border-radius:14px;padding:10px 12px}
 .dayrefl p{margin:0;font-size:14px}
+/* Muster: Spektrum, Rhythmus, Kacheln, Blasen */
+.spec{display:flex;gap:3px;height:38px}
+.spec span{background:var(--eb);border-radius:10px;display:grid;place-items:center;min-width:6px;background:var(--arc)}
+.spec .e1{--arc:#e3a594}.spec .e2{--arc:#ecc39a}.spec .e3{--arc:#e9d79a}.spec .e4{--arc:#c3d3a0}.spec .e5{--arc:#9fc4b4}
+.spec b{font-size:12px;color:var(--ei)}
+.spec-l{display:flex;justify-content:space-between;font-size:12px;color:var(--m)}
+.rh{display:grid;grid-template-columns:18px repeat(6,minmax(0,1fr));gap:4px}
+.rh i{aspect-ratio:1.6;border-radius:7px;font-style:normal}
+.rh i[data-dinfo]{cursor:pointer}
+.rh .h{aspect-ratio:auto;font-size:11px;color:var(--m);display:grid;place-items:center}
+.rh .e{background:#ece9e3}
+.its{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.it{border-radius:18px;padding:12px 14px;display:flex;flex-direction:column;gap:2px;background:var(--eb);color:var(--ei)}
+.it.neutral{background:var(--s);color:var(--k)}
+.it small{font-size:12px;opacity:.9}.it b{font-size:16px;line-height:1.2}.it span{font-size:12px;font-weight:600}
+.bub{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.bub span{background:var(--ws);color:#874316;border-radius:999px;font-weight:600}
+.bub b{opacity:.75;margin-left:2px}
