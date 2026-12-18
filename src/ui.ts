@@ -20,7 +20,7 @@ export const act = (cls: string, go: string, ic: string, t: string, s: string, a
   `<button class="act ${cls}" ${go ? `data-go="${go}"` : ''} ${attr}><span class="ci">${svg(ic)}</span><span class="tx"><b>${t}</b><small>${s}</small></span>${svg('chevron-right')}</button>`;
 export const info = (h: string, b: string, p?: string) => `<div class="info"><div class="ih">${svg('info')}${h}</div><b>${b}</b>${p ? `<p style="margin-top:6px">${p}</p>` : ''}</div>`;
 export const rad = (k: string, val: string, label: string, on: boolean) => `<button class="rad ${on ? 'on' : ''}" data-r="${k}" data-val="${esc(val)}" aria-pressed="${on}">${label}</button>`;
-const energyKeys = ['energy', 'after'];
+const energyKeys = ['energy', 'after', 'naE'];
 export const eCls = (v: number) => isNaN(v) ? '' : 'e' + Math.min(5, Math.max(1, Math.round(v)));
 export const scale = (key: string, title: string, cur: number, lo = '1 = sehr leer', hi = '5 = voll') =>
   `<div class="grp"><p style="margin:0;font-weight:600">${title}</p><div class="scale">${[1, 2, 3, 4, 5].map(n => `<button data-sc="${key}" data-n="${n}" class="${cur === n ? 'on' : ''} ${energyKeys.includes(key) ? 'e' + n : ''}" aria-pressed="${cur === n}" aria-label="${n} von 5">${n}</button>`).join('')}</div><div class="ends"><span>${lo}</span><span>${hi}</span></div></div>`;

@@ -23,6 +23,7 @@ const S = {
   dayHard: 0, dayMood: 0, dayRefl: '',
   wi: 0, weekMood: 0, weekRefl: '',
   impWhat: new Set<string>(), impBefore: new Set<string>(), impId: 0, impI: 0, impAlt: '',
+  naDay: 0, naBlk: -1, naE: 0,
   undoId: 0, diaryDays: 7,
   toast: '', pendingImport: null as DB.Backup | null, importErr: ''
 };
@@ -71,13 +72,18 @@ function periodCompare(per: St.Period, from: number, cs: CheckIn[], is: Impulse[
   return `<div class="row3">${t1}${t2}${t3}</div>`;
 }
 
+/* Nachtragen: Stundenblöcke (Start, Länge in h) */
+const BLOCKS: [number, number][] = [[0, 6], [6, 2], [8, 2], [10, 2], [12, 2], [14, 2], [16, 2], [18, 2], [20, 2], [22, 2]];
+const lateLbl = (c: CheckIn) => { const h = new Date(c.ts - c.late! * 1800000).getHours(); return `${h}–${h + c.late!}`; };
+const dayLbl = (k: number) => k === 0 ? 'Heute' : k === 1 ? 'Gestern' : St.fmtDate(St.startOfDay() - k * St.DAY, { weekday: 'short', day: 'numeric' });
+
 /* Ein Tag im Tagebuch: Kopf mit Datum, Ø-Energie und Stimmung; darunter die Einträge als Zeitleiste */
 function diaryDay(ds: number, cs0: CheckIn[], is: Impulse[], day: DayEntry | undefined, isToday: boolean) {
   const cs = [...cs0].sort((a, b) => a.ts - b.ts);
   const a = cs.length ? St.avgEnergy(cs) : NaN;
   type Row = { ts: number; html: string };
   const rows: Row[] = [
-    ...cs.map(c => ({ ts: c.ts, html: `<li><span class="tm">${St.hm(c.ts)}</span><span class="dot ${eCls(c.energyAfter)}">${c.energyAfter}</span><span class="d"><b>${c.kind === 'energy' ? 'Energie notiert' : esc(c.triggers.join(', '))}</b>${c.help ? `<small>${HELP_LABEL[c.help]}${c.helped ? ' · ' + HELPED_LABEL[c.helped] : ''}</small>` : ''}${c.refl ? `<q>${esc(c.refl)}</q>` : ''}</span></li>` })),
+    ...cs.map(c => ({ ts: c.ts, html: `<li><span class="tm">${c.late ? lateLbl(c) : St.hm(c.ts)}</span><span class="dot ${eCls(c.energyAfter)}">${c.energyAfter}</span><span class="d"><b>${c.kind === 'energy' ? 'Energie notiert' : esc(c.triggers.join(', '))}</b>${c.help ? `<small>${HELP_LABEL[c.help]}${c.helped ? ' · ' + HELPED_LABEL[c.helped] : ''}</small>` : ''}${c.late ? '<small>nachgetragen</small>' : ''}${c.refl ? `<q>${esc(c.refl)}</q>` : ''}</span></li>` })),
     ...is.map(i => ({ ts: i.ts, html: `<li class="imp"><span class="tm">${St.hm(i.ts)}</span><span class="dot">${svg('smartphone')}</span><span class="d"><b>Impuls: ${esc(i.what.join(', '))}</b><small>${i.alt ? 'Stattdessen: ' + esc(i.alt) : i.before.length ? 'Davor: ' + esc(i.before.join(', ')) : 'Notiert'}</small></span></li>` }))
   ].sort((x, y) => x.ts - y.ts);
   const title = isToday ? 'Heute' : St.fmtDate(ds, { weekday: 'long' }) + (ds === St.startOfDay() - St.DAY ? ' (gestern)' : '');
@@ -86,6 +92,7 @@ function diaryDay(ds: number, cs0: CheckIn[], is: Impulse[], day: DayEntry | und
       <div class="dm">${day ? `<span title="Stimmung">${face(day.mood, 28)}</span>` : ''}${!isNaN(a) ? `<span class="pill-e ${eCls(a)}">Ø ${St.num1(a)}</span>` : ''}</div></div>
     ${rows.length ? `<ol class="tl">${rows.map(r => r.html).join('')}</ol>` : '<p class="empty">Noch keine Einträge.</p>'}
     ${day && day.refl ? `<div class="dayrefl">${face(day.mood, 26)}<p>${esc(day.refl)}</p></div>` : ''}
+    <button class="addlate" data-na="${Math.round((St.startOfDay() - ds) / St.DAY)}">${svg('plus')}Nachtragen</button>
   </section>`;
 }
 
@@ -252,6 +259,18 @@ const V: Record<string, () => string> = {
     ${act('pri', 'ev1', 'sun', dayDone ? 'Tagesabschluss ändern' : 'Heute abschließen', dayDone ? 'Schon gespeichert, du kannst ihn anpassen' : 'Zwei Fragen und kurz reflektieren')}
     ${cards.join('')}
     ${older ? `<button class="btn txt" data-more>Ältere Tage zeigen</button>` : ''}`;
+  },
+  na: () => {
+    const ds = St.startOfDay() - S.naDay * St.DAY, nowH = new Date().getHours();
+    const days = [0, 1, 2, 3, 4, 5, 6]; if (!days.includes(S.naDay)) days.push(S.naDay);
+    const ok = S.naBlk >= 0 && S.naE > 0;
+    return `${top('review', 'Abbrechen')}<h1 class="h1">Nachtragen</h1><p class="sub">Für eine Zeit, die schon vorbei ist.</p>
+    <div class="grp"><p style="margin:0;font-weight:600">Welcher Tag?</p><div class="chips c4">${days.map(k => `<button data-naday="${k}" class="${S.naDay === k ? 'on' : ''}" aria-pressed="${S.naDay === k}">${dayLbl(k)}</button>`).join('')}</div></div>
+    <div class="grp"><p style="margin:0;font-weight:600">Welche Uhrzeit?</p><div class="chips c5">${BLOCKS.map(([h, l]) => { const fut = S.naDay === 0 && h > nowH; return `<button data-nablk="${h}" class="${S.naBlk === h ? 'on' : ''}" aria-pressed="${S.naBlk === h}" ${fut ? 'disabled' : ''}>${h}–${h + l}</button>`; }).join('')}</div><div class="ends"><span>Uhr</span><span>${St.fmtDate(ds, { weekday: 'long', day: 'numeric', month: 'long' })}</span></div></div>
+    ${scale('naE', 'Wie war deine Energie?', S.naE)}
+    <div class="grp"><p style="margin:0;font-weight:600">Was war los? <span class="sub" style="font-weight:400">freiwillig</span></p></div>
+    ${CATS.map(c => `<div class="grp"><p class="cat">${svg(c[1])}${c[0]}</p><div class="tiles">${c[2].map(x => `<button class="tile ${S.sel.has(x[0]) ? 'on' : ''}" data-t="${esc(x[0])}" aria-pressed="${S.sel.has(x[0])}">${svg(x[1])}${x[0]}</button>`).join('')}</div></div>`).join('')}
+    <button class="btn pri" data-nasave ${ok ? '' : 'disabled'}>Speichern</button>`;
   },
   ev1: () => `${top('review', 'Zurück', '1 von 3')}${steps(1, 3)}<h1 class="h1">Dein Tag neigt sich dem Ende zu</h1>
     ${scale('dayHard', 'Wie anstrengend war der Tag?', S.dayHard, '1 = kaum', '5 = sehr')}
@@ -471,6 +490,7 @@ app.addEventListener('click', async e => {
     if (d.sc === 'energy') { S.energy = n; S.energyDirty = true; }
     else if (d.sc === 'after') S.after = n;
     else if (d.sc === 'dayHard') S.dayHard = n;
+    else if (d.sc === 'naE') S.naE = n;
     else if (d.sc === 'dayMood') S.dayMood = n;
     else if (d.sc === 'weekMood') S.weekMood = n;
   }
@@ -489,6 +509,16 @@ app.addEventListener('click', async e => {
     await go('home', 'Gespeichert. Du hast den Impuls bemerkt.'); return;
   }
   else if (d.t) { S.sel.has(d.t) ? S.sel.delete(d.t) : S.sel.add(d.t); }
+  else if (d.na !== undefined) { S.naDay = +d.na; S.naBlk = -1; S.naE = 0; S.sel = new Set(); await go('na'); return; }
+  else if (d.naday !== undefined) { S.naDay = +d.naday; if (S.naDay === 0 && S.naBlk > new Date().getHours()) S.naBlk = -1; }
+  else if (d.nablk !== undefined) { S.naBlk = +d.nablk; }
+  else if ('nasave' in d) {
+    const b = BLOCKS.find(x => x[0] === S.naBlk)!, ds = St.startOfDay() - S.naDay * St.DAY;
+    const start = new Date(ds); start.setHours(b[0]);
+    const ts = Math.min(start.getTime() + b[1] * 1800000, now());
+    await DB.addCheckIn({ ts, kind: S.sel.size ? 'flow' : 'energy', triggers: [...S.sel], energyAfter: S.naE, late: b[1] });
+    S.sel = new Set(); await load(); await go('review', 'Nachgetragen.'); return;
+  }
   else if (d.r) {
     const k = d.r, val = d.val!;
     if (k === 'useName') { S.set.useName = val === 'ja'; await saveSet(); }

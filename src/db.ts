@@ -15,6 +15,7 @@ export interface CheckIn {
   helped?: Helped;
   energyBefore?: number;      // 1–5
   energyAfter: number;        // 1–5
+  late?: number;              // nachgetragen: Länge des Stundenblocks (h), ts = Blockmitte
   refl?: string;              // max. 400 Zeichen
 }
 // Impuls: flüchten wollen, zum Handy greifen – unabhängig von der Energie
